@@ -3,6 +3,7 @@ import { Engine } from '@babylonjs/core/Engines/engine';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Scene } from '@babylonjs/core/scene';
@@ -88,6 +89,7 @@ export class GameEngine {
   // Player state
   private activeRangerId: RangerId = 'red';
   private rangerRig: RangerRig | RedRangerGlbRig | null = null;
+  private activeShadowCasters: AbstractMesh[] = [];
   private heroLoading = false;
   private zordRig: MechRig | null = null;
   private megazordRig: MechRig | null = null;
@@ -129,14 +131,34 @@ export class GameEngine {
 
   // Combat / anim timers
   private comboStep = 0;
+  private lastAttackComboStep = 0;
   private attackTimer = 0;
   private attackDuration = 0.32;
   private attackIsHeavy = false;
+  private specialTimer = 0;
+  private ultimateTimer = 0;
+  private finisherTimer = 0;
+  private knockbackTimer = 0;
+  private knockbackDir = new Vector3(0, 0, -1);
   private comboResetTimer = 0;
   private morphTimer = 0;
+  private morphDuration = 0.9;
+  private morphShockwaveFired = false;
   private hurtTimer = 0;
   private summonTimer = 0;
   private combineTimer = 0;
+  private pendingStrikes: Array<{
+    timer: number;
+    kind: 'light' | 'heavy' | 'finisher' | 'special' | 'ultimate';
+    dmg: number;
+    range: number;
+    knockback: boolean;
+    color: string;
+    comboStep: number;
+    forwardOffset: number;
+  }> = [];
+  private aerialSlamPending = false;
+  private aerialSlamDamage = 0;
   private cooldowns = {
     attack: 0,
     heavy: 0,
@@ -160,12 +182,22 @@ export class GameEngine {
   private pointerLocked = false;
   private draggingLook = false;
   private draggingHangar = false;
-  private hangarYaw = 0;
+  private hangarYaw = Math.PI - 0.34;
+  private hangarPointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private graphicsQuality: GraphicsQuality = 'high';
   private impactFlashTimer = 0;
   private speedLinesTimer = 0;
+
+  // Reusable scratch vectors (avoid per-frame allocations in simulation/camera loops)
+  private readonly _tmpFwd = new Vector3();
+  private readonly _tmpRight = new Vector3();
+  private readonly _tmpMove = new Vector3();
+  private readonly _tmpWeaponPos = new Vector3();
+  private readonly _tmpDesiredPos = new Vector3();
+  private readonly _tmpLookTarget = new Vector3();
+  private readonly _tmpStrikePos = new Vector3();
 
   // Entities
   private enemies: EnemyEntity[] = [];
@@ -250,9 +282,9 @@ export class GameEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
-    this.canvas.addEventListener('mousedown', this.handleMouseDown);
-    window.addEventListener('mouseup', this.handleMouseUp);
-    window.addEventListener('mousemove', this.handleMouseMove);
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
   }
@@ -332,18 +364,23 @@ export class GameEngine {
     this.keys.delete(e.code);
   };
 
-  private handleMouseDown = (e: MouseEvent) => {
+  private handlePointerDown = (e: PointerEvent) => {
     this.sound.unlock();
     if (this.screen === 'hangar' && e.button === 0) {
       this.draggingHangar = true;
+      this.hangarPointerId = e.pointerId;
       this.lastPointerX = e.clientX;
+      try {
+        this.canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore browsers that block pointer capture
+      }
       return;
     }
     if (this.screen !== 'playing' || this.phase !== 'playing') return;
 
     if (e.button === 0) {
       this.tryAttack(false);
-      // Try pointer lock smoothly for TPS mouse look
       if (!this.pointerLocked && this.canvas.requestPointerLock) {
         try {
           this.canvas.requestPointerLock();
@@ -361,12 +398,22 @@ export class GameEngine {
     }
   };
 
-  private handleMouseUp = (e: MouseEvent) => {
+  private handlePointerUp = (e: PointerEvent) => {
     if (e.button === 1) this.draggingLook = false;
-    if (e.button === 0) this.draggingHangar = false;
+    if (e.button === 0 && (this.hangarPointerId === null || this.hangarPointerId === e.pointerId)) {
+      this.draggingHangar = false;
+      this.hangarPointerId = null;
+      try {
+        if (this.canvas.hasPointerCapture(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
   };
 
-  private handleMouseMove = (e: MouseEvent) => {
+  private handlePointerMove = (e: PointerEvent) => {
     if (this.screen === 'hangar' && this.draggingHangar) {
       const dx = e.clientX - this.lastPointerX;
       this.lastPointerX = e.clientX;
@@ -430,7 +477,11 @@ export class GameEngine {
 
   public previewTier(tier: TransformationTier) {
     this.tier = tier;
-    this.rangerRig?.setTransformationTier(tier);
+    if (this.rangerRig instanceof RedRangerGlbRig) {
+      this.rangerRig.setTransformationTier(tier, true);
+    } else {
+      this.rangerRig?.setTransformationTier(tier);
+    }
     this.sound.playTransform(tier);
     this.vfx.shockwave(this.playerPos, RANGER_MAP[this.activeRangerId].emissiveColor, 3.8, 0.5, 0.16);
     this.emitHud();
@@ -543,16 +594,44 @@ export class GameEngine {
 
   // --- Scene Setup Helpers ---
 
+  private unregisterHeroShadowCasters() {
+    if (this.env) {
+      for (const m of this.activeShadowCasters) {
+        this.env.shadowGenerator.removeShadowCaster(m);
+      }
+    }
+    this.activeShadowCasters.length = 0;
+  }
+
+  private registerHeroShadowCasters(meshes: AbstractMesh[]) {
+    this.unregisterHeroShadowCasters();
+    if (!this.env) return;
+    for (const m of meshes) {
+      this.env.shadowGenerator.addShadowCaster(m);
+      this.activeShadowCasters.push(m);
+    }
+  }
+
   private setupEnvironmentForWorld(worldId: LevelSpec['worldId']) {
+    this.unregisterHeroShadowCasters();
     if (this.env) {
       this.env.dispose();
       this.env = null;
     }
     const world = WORLD_MAP[worldId];
     this.env = buildEnvironment(this.scene, world, this.graphicsQuality);
+    if (this.rangerRig instanceof RedRangerGlbRig) {
+      if (this.rangerRig.isLoaded()) {
+        this.registerHeroShadowCasters(this.rangerRig.getShadowCasterMeshes());
+      }
+    } else if (this.rangerRig) {
+      this.registerHeroShadowCasters(this.rangerRig.root.getChildMeshes());
+    }
   }
 
   private spawnRangerRig(id: RangerId, tier: TransformationTier) {
+    this.unregisterHeroShadowCasters();
+    this.pendingStrikes.length = 0;
     if (this.rangerRig) {
       this.rangerRig.dispose();
       this.rangerRig = null;
@@ -564,17 +643,15 @@ export class GameEngine {
         this.scene,
         this.graphicsQuality,
         () => {
-          if (this.rangerRig !== glbRig) return;
+          if (this.disposed || this.rangerRig !== glbRig) return;
           this.heroLoading = false;
           glbRig.setTransformationTier(this.tier);
           glbRig.setShieldActive(this.shieldTimer > 0);
-          if (this.env) {
-            glbRig.root.getChildMeshes().forEach((m) => this.env!.shadowGenerator.addShadowCaster(m));
-          }
+          this.registerHeroShadowCasters(glbRig.getShadowCasterMeshes());
           this.emitHud();
         },
         () => {
-          if (this.rangerRig !== glbRig) return;
+          if (this.disposed || this.rangerRig !== glbRig) return;
           this.heroLoading = false;
           glbRig.dispose();
           const fallback = new RangerRig(this.scene, spec, `hero_${id}`);
@@ -583,6 +660,7 @@ export class GameEngine {
           fallback.setTransformationTier(this.tier);
           fallback.setShieldActive(this.shieldTimer > 0);
           this.rangerRig = fallback;
+          this.registerHeroShadowCasters(fallback.root.getChildMeshes());
           this.emitHud();
         }
       );
@@ -600,9 +678,7 @@ export class GameEngine {
     this.rangerRig.root.rotation.y = this.playerYaw;
     this.rangerRig.setTransformationTier(tier);
     this.rangerRig.setShieldActive(this.shieldTimer > 0);
-    if (this.env) {
-      this.rangerRig.root.getChildMeshes().forEach((m) => this.env!.shadowGenerator.addShadowCaster(m));
-    }
+    this.registerHeroShadowCasters(this.rangerRig.root.getChildMeshes());
   }
 
   private spawnShowcaseZord() {
@@ -690,6 +766,16 @@ export class GameEngine {
     });
     this.drones = [];
     this.disposeAllies();
+    this.pendingStrikes.length = 0;
+    this.attackTimer = 0;
+    this.specialTimer = 0;
+    this.ultimateTimer = 0;
+    this.finisherTimer = 0;
+    this.knockbackTimer = 0;
+    this.morphTimer = 0;
+    this.hurtTimer = 0;
+    this.comboStep = 0;
+    this.lastAttackComboStep = 0;
     this.lockedEnemyId = null;
   }
 
@@ -851,6 +937,8 @@ export class GameEngine {
     }
 
     this.dashTimer = 0.22;
+    this.attackTimer = 0;
+    this.pendingStrikes.length = 0;
     this.cooldowns.dash = this.maxCooldowns.dash;
     this.sound.playJump();
     this.vfx.shockwave(this.playerPos, RANGER_MAP[this.activeRangerId].emissiveColor, 3.6, 0.25, 0.22);
@@ -1064,32 +1152,35 @@ export class GameEngine {
 
     // Aerial Slam Attack when attacking airborne!
     if (!this.grounded && !spec.isRanged) {
-      this.playerPos.y = 0;
-      this.playerVel.y = 0;
-      this.grounded = true;
-      this.attackIsHeavy = true;
-      this.attackDuration = 0.42;
-      this.attackTimer = 0.42;
-      this.cooldowns.attack = 0.48;
-      this.sound.playHeavy();
-      this.shakeIntensity = 0.42;
-      this.vfx.shockwave(this.playerPos, spec.emissiveColor, 9, 0.45, 0.4);
-      this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, spec.emissiveColor, 5.2);
       const dmg = Math.round(spec.heavyDamage * 1.15 * mult.damage * this.getRangerDamageMult());
-      this.damageEnemiesInRadius(this.playerPos, 9, dmg, true);
-      this.addFloatingText(this.playerPos.add(new Vector3(0, 2.8, 0)), 'AERIAL SLAM!', spec.emissiveColor, true);
+      this.attackIsHeavy = true;
+      this.attackDuration = 0.44;
+      this.attackTimer = 0.44;
+      this.cooldowns.attack = 0.5;
+      if (this.playerPos.y > 0.8) {
+        this.playerVel.y = -34;
+        this.aerialSlamPending = true;
+        this.aerialSlamDamage = dmg;
+      } else {
+        this.playerPos.y = 0;
+        this.playerVel.y = 0;
+        this.grounded = true;
+        this.triggerAerialSlamImpact(dmg, spec.emissiveColor);
+      }
       return;
     }
 
     // Standard Ranger combat
+    const currentStep = this.comboStep;
+    this.lastAttackComboStep = currentStep;
     this.attackIsHeavy = heavy;
-    this.attackDuration = heavy ? 0.46 : spec.attackCooldown * 0.95;
+    this.attackDuration = heavy ? 0.54 : spec.attackCooldown * 0.98;
     this.attackTimer = this.attackDuration;
-    this.cooldowns.attack = heavy ? 0.5 : spec.attackCooldown;
+    this.cooldowns.attack = heavy ? 0.56 : spec.attackCooldown;
     if (heavy) this.cooldowns.heavy = this.maxCooldowns.heavy;
 
     if (!heavy) {
-      this.comboStep = (this.comboStep + 1) % 3;
+      this.comboStep = (currentStep + 1) % 3;
       this.comboResetTimer = 1.25;
     }
 
@@ -1097,13 +1188,65 @@ export class GameEngine {
       (heavy ? spec.heavyDamage : spec.attackDamage) *
         mult.damage *
         this.getRangerDamageMult() *
-        (1 + this.comboStep * 0.14)
+        (1 + currentStep * 0.14)
     );
 
     if (spec.isRanged && !heavy) {
-      this.sound.playAttack(this.comboStep, true);
+      this.sound.playAttack(currentStep, true);
       const start = this.playerPos.add(new Vector3(0, 1.5, 0)).add(forward.scale(1.1));
       this.spawnProjectile(start, forward.scale(34), true, dmg, spec.emissiveColor, 0.95);
+      return;
+    }
+
+    if (spec.id === 'red' && !this.isZordActive && !this.isMegazordActive) {
+      // Trigger dramatic SwordFinisher clip on heavy strike near a staggered foe or weakened boss
+      const nearFinisherTarget =
+        heavy &&
+        this.enemies.some((e) => {
+          const d = Vector3.Distance(this.playerPos, e.position);
+          return d <= 9.0 + e.radius && (e.staggerTimer > 0 || (e.kind === 'boss' && e.hp / e.maxHp <= 0.25));
+        });
+
+      if (nearFinisherTarget) {
+        this.finisherTimer = 0.85;
+        this.cooldowns.attack = 0.82;
+        this.pendingStrikes.push({
+          timer: 0.34,
+          kind: 'finisher',
+          dmg: Math.round(dmg * 1.45),
+          range: 8.8,
+          knockback: true,
+          color: '#fde047',
+          comboStep: 2,
+          forwardOffset: 2.8,
+        });
+        this.playerPos.addInPlace(forward.scale(0.8));
+      } else if (heavy) {
+        this.pendingStrikes.push({
+          timer: 0.22,
+          kind: 'heavy',
+          dmg,
+          range: 6.8,
+          knockback: true,
+          color: spec.emissiveColor,
+          comboStep: 2,
+          forwardOffset: 2.8,
+        });
+        this.playerPos.addInPlace(forward.scale(0.65));
+      } else {
+        const hitDelay = currentStep === 2 ? this.attackDuration * 0.36 : this.attackDuration * 0.32;
+        this.pendingStrikes.push({
+          timer: hitDelay,
+          kind: 'light',
+          dmg,
+          range: spec.attackRange * (currentStep === 2 ? 1.25 : 1.0),
+          knockback: currentStep === 2,
+          color: spec.emissiveColor,
+          comboStep: currentStep,
+          forwardOffset: 2.2,
+        });
+        this.playerPos.addInPlace(forward.scale(currentStep === 2 ? 0.72 : 0.45));
+      }
       return;
     }
 
@@ -1115,10 +1258,10 @@ export class GameEngine {
       this.shakeIntensity = 0.28;
       this.damageEnemiesInRadius(slamPos, 6.8, dmg, true);
     } else {
-      this.sound.playAttack(this.comboStep, false);
+      this.sound.playAttack(currentStep, false);
       const hitPos = this.playerPos.add(forward.scale(2.2));
-      this.vfx.slashArc(this.playerPos, this.playerYaw, spec.emissiveColor, 3.2 + (this.comboStep === 2 ? 1.2 : 0), 0.2);
-      this.damageEnemiesInRadius(hitPos, spec.attackRange * (this.comboStep === 2 ? 1.25 : 1.0), dmg, this.comboStep === 2);
+      this.vfx.slashArc(this.playerPos, this.playerYaw, spec.emissiveColor, 3.2 + (currentStep === 2 ? 1.2 : 0), 0.2);
+      this.damageEnemiesInRadius(hitPos, spec.attackRange * (currentStep === 2 ? 1.25 : 1.0), dmg, currentStep === 2);
       this.playerPos.addInPlace(forward.scale(0.55));
     }
   }
@@ -1159,22 +1302,36 @@ export class GameEngine {
     this.shakeIntensity = 0.35;
 
     if (spec.id === 'red') {
-      // Inferno Wave: 3-way wide blazing fire projectiles
-      [-0.36, 0, 0.36].forEach((offset) => {
-        const yaw = this.playerYaw + offset;
-        const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-        this.spawnProjectile(
-          this.playerPos.add(new Vector3(0, 1.5, 0)).add(dir.scale(1.6)),
-          dir.scale(28),
-          true,
-          Math.round(baseDmg * 1.15),
-          '#ff5522',
-          1.25
-        );
-      });
-      this.vfx.slashArc(this.playerPos, this.playerYaw, '#ff5522', 6.5, 0.35);
-      this.damageEnemiesInRadius(this.playerPos, 6.5, Math.round(baseDmg * 0.65), true);
+      // Inferno Wave: trigger SpecialAttack clip and fire blazing volley at swing apex
+      this.specialTimer = 0.65;
       this.showBanner('INFERNO WAVE', 'Triple blazing slash volley!', spec.emissiveColor);
+      if (!this.isZordActive && !this.isMegazordActive) {
+        this.pendingStrikes.push({
+          timer: 0.22,
+          kind: 'special',
+          dmg: baseDmg,
+          range: 6.5,
+          knockback: true,
+          color: '#ff5522',
+          comboStep: 2,
+          forwardOffset: 0,
+        });
+      } else {
+        [-0.36, 0, 0.36].forEach((offset) => {
+          const yaw = this.playerYaw + offset;
+          const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          this.spawnProjectile(
+            this.playerPos.add(new Vector3(0, 1.5, 0)).add(dir.scale(1.6)),
+            dir.scale(28),
+            true,
+            Math.round(baseDmg * 1.15),
+            '#ff5522',
+            1.25
+          );
+        });
+        this.vfx.slashArc(this.playerPos, this.playerYaw, '#ff5522', 6.5, 0.35);
+        this.damageEnemiesInRadius(this.playerPos, 6.5, Math.round(baseDmg * 0.65), true);
+      }
     } else if (spec.id === 'blue') {
       // Aegis Barrier + 2 Orbiting Arc Shock Drones
       this.shieldTimer = 6.0;
@@ -1289,9 +1446,31 @@ export class GameEngine {
         (this.isMegazordActive ? 2.4 : 1)
     );
     this.sound.playUltimate();
-    this.shakeIntensity = 0.9;
+    this.ultimateTimer = 0.95;
     this.impactFlashTimer = 0.16;
     this.speedLinesTimer = 0.65;
+    this.showBanner(
+      this.isMegazordActive ? 'MEGAZORD FINAL SLASH!' : spec.ultimateName.toUpperCase() + '!',
+      'ULTIMATE FINISHER',
+      '#fef08a'
+    );
+
+    if (spec.id === 'red' && !this.isZordActive && !this.isMegazordActive) {
+      // Align pillar, cross-slash, beams, and damage with UltimateAttack clip impact window
+      this.pendingStrikes.push({
+        timer: 0.38,
+        kind: 'ultimate',
+        dmg,
+        range: 22,
+        knockback: true,
+        color: spec.emissiveColor,
+        comboStep: 2,
+        forwardOffset: 0,
+      });
+      return;
+    }
+
+    this.shakeIntensity = 0.9;
     this.vfx.pillar(this.playerPos, spec.emissiveColor, 5.4, 44, 1.2);
     this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
     this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, spec.emissiveColor, this.isMegazordActive ? 12 : 7);
@@ -1299,11 +1478,89 @@ export class GameEngine {
     this.enemies.forEach((e) => {
       this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), spec.emissiveColor, 0.95, 0.48);
     });
-    this.showBanner(
-      this.isMegazordActive ? 'MEGAZORD FINAL SLASH!' : spec.ultimateName.toUpperCase() + '!',
-      'ULTIMATE FINISHER',
-      '#fef08a'
-    );
+  }
+
+  private triggerAerialSlamImpact(dmg: number, color: string) {
+    this.sound.playHeavy();
+    this.shakeIntensity = 0.42;
+    this.vfx.shockwave(this.playerPos, color, 9, 0.45, 0.4);
+    this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, color, 5.2);
+    this.damageEnemiesInRadius(this.playerPos, 9, dmg, true);
+    this.addFloatingText(this.playerPos.add(new Vector3(0, 2.8, 0)), 'AERIAL SLAM!', color, true);
+  }
+
+  private updatePendingStrikes(dt: number) {
+    for (let i = this.pendingStrikes.length - 1; i >= 0; i--) {
+      const s = this.pendingStrikes[i];
+      s.timer -= dt;
+      if (s.timer > 0) continue;
+      this.pendingStrikes.splice(i, 1);
+
+      const fwdX = Math.sin(this.playerYaw);
+      const fwdZ = Math.cos(this.playerYaw);
+      this._tmpStrikePos.set(
+        this.playerPos.x + fwdX * s.forwardOffset,
+        this.playerPos.y,
+        this.playerPos.z + fwdZ * s.forwardOffset
+      );
+
+      // Anchor sparks to live Hand_R weapon socket when Red Ranger GLB is active
+      const hasSocket =
+        this.rangerRig instanceof RedRangerGlbRig &&
+        this.rangerRig.getWeaponWorldPosition(this._tmpWeaponPos);
+
+      if (s.kind === 'light') {
+        this.sound.playAttack(s.comboStep, false);
+        this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 3.2 + (s.comboStep === 2 ? 1.2 : 0), 0.2);
+        if (hasSocket) {
+          this.vfx.sparkBurst(this._tmpWeaponPos, s.color, s.comboStep === 2 ? 7 : 4);
+        }
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, s.knockback);
+      } else if (s.kind === 'heavy') {
+        this.sound.playHeavy();
+        this.vfx.shockwave(this._tmpStrikePos, s.color, 6.8, 0.42, 0.36);
+        this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, 4.6);
+        if (hasSocket) {
+          this.vfx.sparkBurst(this._tmpWeaponPos, '#fde047', 9);
+        }
+        this.shakeIntensity = 0.28;
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true);
+      } else if (s.kind === 'finisher') {
+        this.sound.playUltimate();
+        this.impactFlashTimer = 0.14;
+        this.speedLinesTimer = 0.52;
+        this.shakeIntensity = 0.56;
+        this.vfx.shockwave(this._tmpStrikePos, '#fde047', 9.2, 0.52, 0.48);
+        this.vfx.animeCrossSlash(this._tmpStrikePos, this.playerYaw, '#ff5522', 6.4);
+        if (hasSocket) {
+          this.vfx.sparkBurst(this._tmpWeaponPos, '#fef08a', 12);
+        }
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true);
+        this.addFloatingText(this.playerPos.add(new Vector3(0, 3.0, 0)), 'SWORD FINISHER!', '#fde047', true);
+      } else if (s.kind === 'special') {
+        // Red Ranger Inferno Wave: triple blazing projectiles + wide flame arc
+        [-0.36, 0, 0.36].forEach((offset) => {
+          const yaw = this.playerYaw + offset;
+          const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          const origin = hasSocket
+            ? this._tmpWeaponPos.clone()
+            : this.playerPos.add(new Vector3(0, 1.5, 0)).add(dir.scale(1.6));
+          this.spawnProjectile(origin, dir.scale(28), true, Math.round(s.dmg * 1.15), s.color, 1.25);
+        });
+        this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 6.5, 0.35);
+        this.shakeIntensity = 0.35;
+        this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.65), true);
+      } else if (s.kind === 'ultimate') {
+        this.shakeIntensity = 0.9;
+        this.vfx.pillar(this.playerPos, s.color, 5.4, 44, 1.2);
+        this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
+        this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, 7);
+        this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true);
+        this.enemies.forEach((e) => {
+          this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), s.color, 0.95, 0.48);
+        });
+      }
+    }
   }
 
   private spawnProjectile(pos: Vector3, vel: Vector3, fromPlayer: boolean, damage: number, color: string, life = 1.4) {
@@ -1499,6 +1756,11 @@ export class GameEngine {
     this.hp = Math.max(0, this.hp - finalDmg);
     this.rangerHpMap[this.activeRangerId] = this.hp;
     this.hurtTimer = 0.24;
+    if (rawAmount >= 22 && !this.isZordActive && !this.isMegazordActive) {
+      this.knockbackTimer = 0.42;
+      this.knockbackDir.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
+      this.pendingStrikes.length = 0;
+    }
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.25);
     this.sound.playPlayerHurt();
     this.addFloatingText(this.playerPos.add(new Vector3(0, 2.5, 0)), `-${finalDmg}`, '#ef4444', false);
@@ -1633,10 +1895,17 @@ export class GameEngine {
     this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dt);
     this.dashTimer = Math.max(0, this.dashTimer - dt);
     this.attackTimer = Math.max(0, this.attackTimer - dt);
+    this.specialTimer = Math.max(0, this.specialTimer - dt);
+    this.ultimateTimer = Math.max(0, this.ultimateTimer - dt);
+    this.finisherTimer = Math.max(0, this.finisherTimer - dt);
+    this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
     this.mechAttackTimer = Math.max(0, this.mechAttackTimer - dt);
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     this.comboResetTimer = Math.max(0, this.comboResetTimer - dt);
     if (this.comboResetTimer <= 0) this.comboStep = 0;
+
+    // Resolve delayed sword hits synchronized with active swing frames
+    this.updatePendingStrikes(dt);
 
     if (this.shieldTimer > 0) {
       this.shieldTimer = Math.max(0, this.shieldTimer - dt);
@@ -1655,6 +1924,17 @@ export class GameEngine {
     // Cinematic sub-phases
     if (this.morphTimer > 0) {
       this.morphTimer = Math.max(0, this.morphTimer - dt);
+      const p = 1 - this.morphTimer / this.morphDuration;
+      if (!this.morphShockwaveFired && p >= 0.52) {
+        this.morphShockwaveFired = true;
+        const spec = RANGER_MAP[this.activeRangerId];
+        this.impactFlashTimer = 0.14;
+        this.speedLinesTimer = 0.55;
+        this.vfx.pillar(this.playerPos, spec.emissiveColor, 2.5 + this.tier * 0.5, 32, 0.85);
+        this.vfx.shockwave(this.playerPos, spec.emissiveColor, 8 + this.tier * 2, 0.65, 0.4);
+        this.shakeIntensity = 0.28 + this.tier * 0.08;
+        this.damageEnemiesInRadius(this.playerPos, 6 + this.tier * 2, 18 * this.tier, true);
+      }
       if (this.morphTimer <= 0 && this.phase === 'morphing') this.phase = 'playing';
     }
     if (this.summonTimer > 0) {
@@ -1708,25 +1988,66 @@ export class GameEngine {
 
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const moveMag = Math.min(1, Math.hypot(ix, iz));
+    const baseSpeed = this.isMegazordActive ? 11.5 : this.isZordActive ? 13.0 : spec.baseSpeed;
+    const maxSpeed = baseSpeed * TRANSFORMATION_MULTIPLIERS[this.tier].speed * (sprinting ? 1.4 : 1.0);
+    const inAttackPose =
+      !this.isZordActive &&
+      !this.isMegazordActive &&
+      (this.attackTimer > 0 || this.specialTimer > 0 || this.ultimateTimer > 0 || this.finisherTimer > 0);
 
-    if (this.dashTimer > 0 && this.phase === 'playing') {
+    // Smooth horizontal velocity (acceleration / deceleration / knockback / dash)
+    let targetVx = 0;
+    let targetVz = 0;
+    if (this.knockbackTimer > 0 && this.phase === 'playing') {
+      const kbSpeed = 12 * (this.knockbackTimer / 0.42);
+      targetVx = this.knockbackDir.x * kbSpeed;
+      targetVz = this.knockbackDir.z * kbSpeed;
+    } else if (this.dashTimer > 0 && this.phase === 'playing') {
       const dashSpeed = this.isMegazordActive ? 34 : this.isZordActive ? 32 : 28;
-      this.playerPos.addInPlace(this.dashDir.scale(dashSpeed * dt));
-      this.playerYaw = Math.atan2(this.dashDir.x, this.dashDir.z);
-    } else if (moveMag > 0.05 && this.phase === 'playing') {
-      const forward = new Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
-      const right = new Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-      const moveDir = forward.scale(iz).add(right.scale(ix)).normalize();
-      const baseSpeed = this.isMegazordActive ? 11.5 : this.isZordActive ? 13.0 : spec.baseSpeed;
-      const speed = baseSpeed * TRANSFORMATION_MULTIPLIERS[this.tier].speed * (sprinting ? 1.4 : 1.0);
-
-      this.playerPos.addInPlace(moveDir.scale(speed * dt));
-      const targetYaw = Math.atan2(moveDir.x, moveDir.z);
+      targetVx = this.dashDir.x * dashSpeed;
+      targetVz = this.dashDir.z * dashSpeed;
+      const targetYaw = Math.atan2(this.dashDir.x, this.dashDir.z);
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * Math.min(1, dt * 12);
+      this.playerYaw += diff * Math.min(1, dt * 20);
+    } else if (moveMag > 0.05 && this.phase === 'playing') {
+      this._tmpFwd.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      this._tmpRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      this._tmpMove.set(
+        this._tmpFwd.x * iz + this._tmpRight.x * ix,
+        0,
+        this._tmpFwd.z * iz + this._tmpRight.z * ix
+      );
+      const len = this._tmpMove.length();
+      if (len > 0.001) {
+        this._tmpMove.scaleInPlace(1 / len);
+      }
+      // Plant feet slightly during active sword swings so character never moonwalks
+      const throttle = inAttackPose ? 0.24 : 1.0;
+      targetVx = this._tmpMove.x * maxSpeed * moveMag * throttle;
+      targetVz = this._tmpMove.z * maxSpeed * moveMag * throttle;
+
+      const targetYaw = Math.atan2(this._tmpMove.x, this._tmpMove.z);
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turnRate = inAttackPose ? 5.5 : 13.5;
+      this.playerYaw += diff * Math.min(1, dt * turnRate);
     }
+
+    const isAccelerating = targetVx * targetVx + targetVz * targetVz > 0.01;
+    const blendRate = this.dashTimer > 0 ? 22 : this.knockbackTimer > 0 ? 14 : this.grounded ? (isAccelerating ? 15 : 18) : 6.5;
+    const alpha = Math.min(1, dt * blendRate);
+    this.playerVel.x += (targetVx - this.playerVel.x) * alpha;
+    this.playerVel.z += (targetVz - this.playerVel.z) * alpha;
+    if (Math.abs(this.playerVel.x) < 0.03 && !isAccelerating) this.playerVel.x = 0;
+    if (Math.abs(this.playerVel.z) < 0.03 && !isAccelerating) this.playerVel.z = 0;
+
+    this.playerPos.x += this.playerVel.x * dt;
+    this.playerPos.z += this.playerVel.z * dt;
+    const actualHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+    const normMoveSpeed = Math.min(1.45, actualHorizSpeed / Math.max(1, baseSpeed));
 
     // Gravity
     if (!this.grounded) {
@@ -1736,6 +2057,10 @@ export class GameEngine {
         this.playerPos.y = 0;
         this.playerVel.y = 0;
         this.grounded = true;
+        if (this.aerialSlamPending) {
+          this.aerialSlamPending = false;
+          this.triggerAerialSlamImpact(this.aerialSlamDamage, spec.emissiveColor);
+        }
       }
     }
 
@@ -1760,13 +2085,11 @@ export class GameEngine {
 
     // Apply transform & animate active model
     if (this.isMegazordActive && this.megazordRig) {
-      this.megazordRig.root.position.x = this.playerPos.x;
-      this.megazordRig.root.position.z = this.playerPos.z;
-      this.megazordRig.root.position.y = this.playerPos.y;
+      this.megazordRig.root.position.copyFrom(this.playerPos);
       this.megazordRig.root.rotation.y = this.playerYaw;
       this.megazordRig.animate(
         this.time,
-        moveMag,
+        normMoveSpeed,
         this.mechAttackTimer > 0 ? 1 - this.mechAttackTimer / this.mechAttackDuration : 0,
         this.comboStep
       );
@@ -1775,20 +2098,26 @@ export class GameEngine {
       this.zordRig.root.position.z = this.playerPos.z;
       if (this.summonTimer <= 0) this.zordRig.root.position.y = this.playerPos.y;
       this.zordRig.root.rotation.y = this.playerYaw;
-      this.zordRig.animate(this.time, moveMag, this.mechAttackTimer > 0 ? 1 - this.mechAttackTimer / 0.5 : 0);
+      this.zordRig.animate(this.time, normMoveSpeed, this.mechAttackTimer > 0 ? 1 - this.mechAttackTimer / 0.5 : 0);
     } else if (this.rangerRig) {
       this.rangerRig.root.position.copyFrom(this.playerPos);
       this.rangerRig.root.rotation.y = this.playerYaw;
       this.rangerRig.animate({
-        moveSpeed: moveMag,
+        moveSpeed: normMoveSpeed,
         sprinting,
         dashing: this.dashTimer > 0,
         grounded: this.grounded,
+        verticalVel: this.playerVel.y,
         attackTimer: this.attackTimer,
         attackDuration: this.attackDuration,
-        comboStep: this.comboStep,
+        comboStep: this.lastAttackComboStep,
         heavy: this.attackIsHeavy,
+        specialTimer: this.specialTimer,
+        ultimateTimer: this.ultimateTimer,
+        finisherTimer: this.finisherTimer,
+        knockbackTimer: this.knockbackTimer,
         morphTimer: this.morphTimer,
+        morphDuration: this.morphDuration,
         hurtTimer: this.hurtTimer,
         time: this.time,
         dt,
@@ -2148,7 +2477,11 @@ export class GameEngine {
     }
 
     const isCinematic = this.morphTimer > 0 || this.combineTimer > 0;
-    const camDist = this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 5.6 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
+    const morphPeak = this.morphTimer > 0 ? Math.sin((1 - this.morphTimer / this.morphDuration) * Math.PI) : 0;
+    const targetFov = this.morphTimer > 0 ? 0.85 - morphPeak * 0.08 : this.dashTimer > 0 ? 0.91 : 0.85;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
+
+    const camDist = this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 6.0 - morphPeak * 0.9 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
     const targetHeight = this.isMegazordActive ? 7.8 : this.isZordActive ? 4.4 : 2.1;
     const activePitch = this.morphTimer > 0 ? 0.14 : this.camPitch;
     const activeYaw = isCinematic ? this.camYaw + Math.sin(this.time * 2.2) * 0.45 : this.camYaw;
@@ -2156,19 +2489,15 @@ export class GameEngine {
     const shakeY = this.shakeIntensity > 0.01 ? (Math.random() - 0.5) * this.shakeIntensity : 0;
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.2);
 
-    const desiredPos = new Vector3(
+    this._tmpDesiredPos.set(
       this.playerPos.x - Math.sin(activeYaw) * Math.cos(activePitch) * camDist + shakeX,
       this.playerPos.y + targetHeight + Math.sin(activePitch) * camDist + shakeY,
       this.playerPos.z - Math.cos(activeYaw) * Math.cos(activePitch) * camDist
     );
 
-    this.camera.position = Vector3.Lerp(this.camera.position, desiredPos, Math.min(1, dt * 10));
-    const lookTarget = new Vector3(
-      this.playerPos.x,
-      this.playerPos.y + targetHeight,
-      this.playerPos.z
-    );
-    this.camera.setTarget(lookTarget);
+    Vector3.LerpToRef(this.camera.position, this._tmpDesiredPos, Math.min(1, dt * 10), this.camera.position);
+    this._tmpLookTarget.set(this.playerPos.x, this.playerPos.y + targetHeight, this.playerPos.z);
+    this.camera.setTarget(this._tmpLookTarget);
   }
 
   private emitHud() {
@@ -2317,17 +2646,20 @@ export class GameEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
-    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
-    window.removeEventListener('mouseup', this.handleMouseUp);
-    window.removeEventListener('mousemove', this.handleMouseMove);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     this.clearCombatEntities();
     this.dismissMechs();
+    this.unregisterHeroShadowCasters();
     this.showcaseZordRig?.dispose();
     this.rangerRig?.dispose();
+    this.rangerRig = null;
     this.vfx.dispose();
     this.env?.dispose();
+    this.env = null;
     this.scene.dispose();
     this.engine.dispose();
   }
