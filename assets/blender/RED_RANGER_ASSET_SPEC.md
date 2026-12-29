@@ -38,3 +38,11 @@ Named meshes allow live progressive transformation assembly in Babylon.js:
 
 ## 5. Animation Clips (20 NLA Actions, 30 FPS)
 `Idle`, `Walk`, `Run`, `Sprint`, `Jump`, `Fall`, `Landing`, `Dodge`, `LightAttack1`, `LightAttack2`, `LightAttack3`, `HeavyAttack`, `SpecialAttack`, `UltimateAttack`, `HitReaction`, `Knockback`, `Victory`, `Defeat`, `Transformation`, `SwordFinisher`.
+
+## 6. Runtime Animation Controller, Combat Sync & Lifecycle (`RedRangerGlbRig.ts`)
+- **Cross-Fade Controller**: Explicit `AnimationGroup` weight blending (`setWeightForAllAnimatables`) with per-clip fade durations (`0.06s–0.22s`), preventing abrupt `stop()` pops or per-frame restarts.
+- **Priority Ladder**: `Victory/Defeat (100)` > `Transformation (90)` > `SwordFinisher (82)` > `UltimateAttack (80)` > `SpecialAttack (70)` > `Knockback (65)` > `HitReaction (60)` > `Dodge (55, cancels recovery)` > `HeavyAttack (50)` > `LightAttack3/2/1 (48/46/45)` > `Landing (28)` > `Fall (22)` > `Jump (20)` > `Sprint/Run/Walk (14/12/10)` > `Idle (0)`.
+- **Locomotion Sync**: `Walk`/`Run`/`Sprint` `speedRatio` scales dynamically to actual horizontal velocity (`playerVel.x/z`) with ground acceleration/deceleration and attack-stance throttling (`0.24x`) to minimize foot sliding.
+- **Sword Socket & Hit Timing**: `rr_weapon_socket` attached to `Hand_R` anchors synchronized blade glow streaks and impact sparks; Red Ranger hits resolve via `pendingStrikes` at clip impact windows (`~32–36%` light combo, `0.22s` heavy, `0.34s` finisher, `0.22s` Inferno Wave, `0.38s` ultimate) and `SwordFinisher` triggers on heavy strikes against staggered foes or bosses below 25% HP.
+- **4-Tier Morph Polish**: Smooth eased scale/emissive transitions (`easeOutBack`/`easeOutCubic`) on cloned per-rig `EnergyCore` and `Visor` PBR materials with shockwave/blast synchronized to transformation apex (`p >= 0.52`).
+- **Scene-Scoped Caching & Disposal**: `WeakMap<Scene, Map<string, Promise<AssetContainer>>>` disposes cached containers on `scene.onDisposeObservable`, retries transient failures once before falling back to procedural `RangerRig`, guards async callbacks after disposal, and registers/unregisters only geometry shadow casters (`getShadowCasterMeshes()`).

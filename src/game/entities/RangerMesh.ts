@@ -10,15 +10,21 @@ import type { RangerSpec, TransformationTier } from '../types';
 import { applyCelOutline, applyRigCelOutline } from '../vfx/AnimeStyle';
 
 export interface RangerAnimState {
-  moveSpeed: number; // 0..1+
+  moveSpeed: number; // 0..1+ normalized horizontal speed
   sprinting: boolean;
   dashing?: boolean;
   grounded: boolean;
+  verticalVel?: number;
   attackTimer: number;
   attackDuration: number;
   comboStep: number;
   heavy: boolean;
+  specialTimer?: number;
+  ultimateTimer?: number;
+  finisherTimer?: number;
+  knockbackTimer?: number;
   morphTimer: number;
+  morphDuration?: number;
   hurtTimer: number;
   victory?: boolean;
   defeat?: boolean;
