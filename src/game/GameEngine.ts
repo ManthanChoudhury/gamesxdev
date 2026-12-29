@@ -16,6 +16,7 @@ import {
   type ProjectileEntity,
 } from './entities/EnemyManager';
 import { RangerRig } from './entities/RangerMesh';
+import { RedRangerGlbRig } from './entities/RedRangerGlbRig';
 import { buildIndividualZord, buildMegazord, type MechRig } from './entities/ZordMesh';
 import { SaveManager, xpToLevel } from './save/SaveManager';
 import {
@@ -86,7 +87,8 @@ export class GameEngine {
 
   // Player state
   private activeRangerId: RangerId = 'red';
-  private rangerRig: RangerRig | null = null;
+  private rangerRig: RangerRig | RedRangerGlbRig | null = null;
+  private heroLoading = false;
   private zordRig: MechRig | null = null;
   private megazordRig: MechRig | null = null;
   private showcaseZordRig: MechRig | null = null;
@@ -235,6 +237,9 @@ export class GameEngine {
     SaveManager.save(save);
     this.applyHardwareScaling();
     this.setupEnvironmentForWorld(this.screen === 'playing' ? this.levelSpec.worldId : 'earth');
+    if (this.activeRangerId === 'red') {
+      this.spawnRangerRig('red', this.tier);
+    }
     if (this.screen === 'playing') {
       this.env?.spawnCrates(5);
     }
@@ -400,6 +405,9 @@ export class GameEngine {
         this.rangerRig.root.rotation.y = 0;
         this.rangerRig.setTransformationTier(this.tier);
       }
+      if (screen === 'hangar') {
+        this.hangarYaw = Math.PI - 0.34;
+      }
       this.spawnShowcaseZord();
     }
     this.emitHud();
@@ -424,7 +432,7 @@ export class GameEngine {
     this.tier = tier;
     this.rangerRig?.setTransformationTier(tier);
     this.sound.playTransform(tier);
-    this.vfx.pillar(this.playerPos, RANGER_MAP[this.activeRangerId].emissiveColor, 1.8, 18, 0.55);
+    this.vfx.shockwave(this.playerPos, RANGER_MAP[this.activeRangerId].emissiveColor, 3.8, 0.5, 0.16);
     this.emitHud();
   }
 
@@ -550,6 +558,43 @@ export class GameEngine {
       this.rangerRig = null;
     }
     const spec = RANGER_MAP[id];
+    if (id === 'red') {
+      this.heroLoading = true;
+      const glbRig = new RedRangerGlbRig(
+        this.scene,
+        this.graphicsQuality,
+        () => {
+          if (this.rangerRig !== glbRig) return;
+          this.heroLoading = false;
+          glbRig.setTransformationTier(this.tier);
+          glbRig.setShieldActive(this.shieldTimer > 0);
+          if (this.env) {
+            glbRig.root.getChildMeshes().forEach((m) => this.env!.shadowGenerator.addShadowCaster(m));
+          }
+          this.emitHud();
+        },
+        () => {
+          if (this.rangerRig !== glbRig) return;
+          this.heroLoading = false;
+          glbRig.dispose();
+          const fallback = new RangerRig(this.scene, spec, `hero_${id}`);
+          fallback.root.position.copyFrom(this.playerPos);
+          fallback.root.rotation.y = this.playerYaw;
+          fallback.setTransformationTier(this.tier);
+          fallback.setShieldActive(this.shieldTimer > 0);
+          this.rangerRig = fallback;
+          this.emitHud();
+        }
+      );
+      glbRig.root.position.copyFrom(this.playerPos);
+      glbRig.root.rotation.y = this.playerYaw;
+      glbRig.setTransformationTier(tier);
+      this.rangerRig = glbRig;
+      this.emitHud();
+      return;
+    }
+
+    this.heroLoading = false;
     this.rangerRig = new RangerRig(this.scene, spec, `hero_${id}`);
     this.rangerRig.root.position.copyFrom(this.playerPos);
     this.rangerRig.root.rotation.y = this.playerYaw;
@@ -2227,6 +2272,7 @@ export class GameEngine {
       pointerLocked: this.pointerLocked,
       muted: this.sound.isMuted(),
       graphicsQuality: this.graphicsQuality,
+      heroLoading: this.heroLoading,
       impactFlash: this.impactFlashTimer > 0,
       speedLines: this.speedLinesTimer > 0,
       rangerHpMap: { ...this.rangerHpMap },

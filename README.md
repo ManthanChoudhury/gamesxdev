@@ -53,17 +53,28 @@ npm run dev
 npm run build
 ```
 
+## Red Ranger GLB Asset Pipeline
+
+Red Ranger (`Blaze Vanguard`) uses a Blender 4.0 rigged, PBR-textured, 20-clip skeletal GLB asset (`public/models/red_ranger.glb` LOD0 `11,624` tris / `1.15 MB`, and `public/models/red_ranger_lod1.glb` LOD1 `5,542` tris / `902 KB` for `PERFORMANCE` graphics mode). See [RED_RANGER_ASSET_SPEC.md](assets/blender/RED_RANGER_ASSET_SPEC.md).
+
+```bash
+python3 assets/blender/generate_textures.py
+blender --background --python assets/blender/build_red_ranger.py
+```
+
 ## Project Architecture
 
 ```text
+assets/blender/           # Red Ranger PBR texture generator, Blender build script, spec & .blend master
+public/models/            # Exported LOD0/LOD1 GLB assets (red_ranger.glb, red_ranger_lod1.glb)
 src/
 ├── components/           # React menus, Ranger Hangar, 30-level map, Controls, HUD
 └── game/
     ├── audio/            # Procedural Web Audio synthesizer
     ├── data/             # Ranger roster & 6-world 30-level campaign specs
-    ├── entities/         # Articulated 3D Rangers, Zords, Megazord, Enemies & Bosses
+    ├── entities/         # RedRangerGlbRig adapter + articulated 3D Rangers, Zords, Megazord, Enemies & Bosses
     ├── save/             # LocalStorage save manager & XP progression
-    ├── vfx/              # Shockwaves, pillars, slash arcs, beams, explosions
+    ├── vfx/              # AnimeStyle, shockwaves, pillars, slash arcs, beams, explosions
     ├── world/            # Procedural multi-biome 3D environment & beacons
     ├── GameEngine.ts     # Core Babylon.js loop, camera, combat, AI, wave manager
     └── types.ts          # Shared game types & balance constants

@@ -60,6 +60,27 @@ export function App() {
     >
       <canvas ref={canvasRef} className="game-canvas" id="game-canvas" />
 
+      {hud?.heroLoading && (
+        <div
+          id="hero-loading-badge"
+          className="panel font-display"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: '5.5rem',
+            transform: 'translateX(-50%)',
+            padding: '0.45rem 1.1rem',
+            fontSize: '0.72rem',
+            letterSpacing: '0.18em',
+            color: '#fbbf24',
+            pointerEvents: 'none',
+            zIndex: 20,
+          }}
+        >
+          LOADING RED RANGER 3D ASSET...
+        </div>
+      )}
+
       {screen === 'title' && (
         <TitleOverlay
           activeRangerId={activeRangerId}

@@ -249,6 +249,7 @@ export interface HudSnapshot {
   pointerLocked: boolean;
   muted: boolean;
   graphicsQuality: 'high' | 'balanced' | 'performance';
+  heroLoading: boolean;
   impactFlash: boolean;
   speedLines: boolean;
   rangerHpMap: Record<RangerId, number>;
