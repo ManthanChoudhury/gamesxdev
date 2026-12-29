@@ -110,6 +110,7 @@ export function App() {
             const slot = RANGER_MAP[id].slot;
             window.dispatchEvent(new KeyboardEvent('keydown', { code: `Digit${slot}` }));
           }}
+          onSetQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
           onPause={() => engineRef.current?.pauseGame()}
           onResume={() => engineRef.current?.resumeGame()}
           onRetry={() => handleStartLevel(hud.levelNumber)}

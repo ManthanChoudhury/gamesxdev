@@ -166,6 +166,8 @@ export interface ProjectedEnemyBar {
   y: number;
   hp: number;
   maxHp: number;
+  poisePct: number;
+  staggered: boolean;
   isBrute: boolean;
 }
 
@@ -222,6 +224,8 @@ export interface HudSnapshot {
     name: string;
     hp: number;
     maxHp: number;
+    poisePct: number;
+    staggered: boolean;
     isGiant: boolean;
     phase: number;
   } | null;
@@ -244,6 +248,9 @@ export interface HudSnapshot {
   nearbyInteract: string | null;
   pointerLocked: boolean;
   muted: boolean;
+  graphicsQuality: 'high' | 'balanced' | 'performance';
+  impactFlash: boolean;
+  speedLines: boolean;
   rangerHpMap: Record<RangerId, number>;
   goldUnlocked: boolean;
   banner: BannerEvent | null;
@@ -271,6 +278,7 @@ export interface SaveData {
   rangerXp: Record<RangerId, number>;
   morphCores: number;
   upgrades: SquadUpgrades;
+  graphicsQuality: 'high' | 'balanced' | 'performance';
   totalScore: number;
   muted: boolean;
 }

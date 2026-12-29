@@ -21,6 +21,7 @@ const DEFAULT_SAVE: SaveData = {
     armor: 0,
     zord: 0,
   },
+  graphicsQuality: 'high',
   totalScore: 0,
   muted: false,
 };

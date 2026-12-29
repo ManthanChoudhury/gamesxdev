@@ -6,6 +6,7 @@ interface GameHudProps {
   hud: HudSnapshot;
   onAction: (action: 'attack' | 'heavy' | 'special' | 'ultimate' | 'transform' | 'zord' | 'megazord' | 'dash') => void;
   onSwitchRanger: (id: RangerId) => void;
+  onSetQuality: (q: 'high' | 'balanced' | 'performance') => void;
   onPause: () => void;
   onResume: () => void;
   onRetry: () => void;
@@ -18,6 +19,7 @@ export function GameHud({
   hud,
   onAction,
   onSwitchRanger,
+  onSetQuality,
   onPause,
   onResume,
   onRetry,
@@ -49,6 +51,10 @@ export function GameHud({
 
   return (
     <div className="hud-shell">
+      {/* Anime Impact Frame Flash & Radial Speed Lines */}
+      {hud.impactFlash && <div className="anime-impact-flash" />}
+      {hud.speedLines && <div className="anime-speed-lines" />}
+
       {/* Subtle reticle */}
       {hud.phase === 'playing' && !hud.lockTarget && <div className="reticle" />}
 
@@ -63,7 +69,7 @@ export function GameHud({
         </div>
       )}
 
-      {/* Projected Overhead Enemy HP Bars */}
+      {/* Projected Overhead Enemy HP & Poise Bars */}
       {hud.phase === 'playing' &&
         hud.enemyBars.map((eb) => (
           <div
@@ -75,9 +81,12 @@ export function GameHud({
               className="enemy-hp-fill"
               style={{
                 width: `${(eb.hp / Math.max(1, eb.maxHp)) * 100}%`,
-                background: eb.isBrute ? '#f59e0b' : '#ef4444',
+                background: eb.staggered ? '#38bdf8' : eb.isBrute ? '#f59e0b' : '#ef4444',
               }}
             />
+            <div className="enemy-poise-track">
+              <div className="enemy-poise-fill" style={{ width: `${eb.staggered ? 0 : eb.poisePct}%` }} />
+            </div>
           </div>
         ))}
 
@@ -225,7 +234,18 @@ export function GameHud({
                   className="bar-fill"
                   style={{
                     width: `${(hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100}%`,
-                    background: 'linear-gradient(90deg, #dc2626, #f59e0b)',
+                    background: hud.boss.staggered
+                      ? 'linear-gradient(90deg, #0ea5e9, #38bdf8)'
+                      : 'linear-gradient(90deg, #dc2626, #f59e0b)',
+                  }}
+                />
+              </div>
+              <div className="bar-track" style={{ height: '4px', marginTop: '3px', background: 'rgba(255,255,255,0.12)' }}>
+                <div
+                  className="bar-fill"
+                  style={{
+                    width: `${hud.boss.staggered ? 0 : hud.boss.poisePct}%`,
+                    background: '#fde047',
                   }}
                 />
               </div>
@@ -379,6 +399,23 @@ export function GameHud({
             <h2 className="font-display" style={{ fontSize: '1.8rem', fontWeight: 900 }}>
               LEVEL {hud.levelNumber} · {hud.levelTitle.toUpperCase()}
             </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <span className="font-display" style={{ fontSize: '0.68rem', letterSpacing: '0.14em', color: '#94a3b8' }}>
+                GRAPHICS QUALITY
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                {(['high', 'balanced', 'performance'] as const).map((q) => (
+                  <button
+                    key={q}
+                    id={`btn-quality-${q}`}
+                    className={`tier-btn ${hud.graphicsQuality === q ? 'active' : ''}`}
+                    onClick={() => onSetQuality(q)}
+                  >
+                    {q.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               <button id="btn-resume" className="btn-primary" onClick={onResume}>
                 <Play size={16} fill="currentColor" /> Resume Mission

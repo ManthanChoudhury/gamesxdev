@@ -94,7 +94,11 @@ export function HangarOverlay({
             </div>
           </div>
 
-          <div className="panel interactive" style={{ padding: '0.75rem 1rem', width: 'min(420px, 90%)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.45rem', width: 'min(420px, 90%)' }}>
+            <div style={{ fontSize: '0.74rem', letterSpacing: '0.14em', color: 'rgba(226,232,240,0.72)', textShadow: '0 2px 8px #000' }}>
+              DRAG 3D VIEWPORT TO ROTATE HERO
+            </div>
+            <div className="panel interactive" style={{ padding: '0.75rem 1rem', width: '100%' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.45rem', fontSize: '0.78rem', letterSpacing: '0.12em', color: '#cbd5e1' }}>
               <Sparkles size={14} color={ranger.emissiveColor} />
               <span className="font-display">TRANSFORMATION PREVIEW</span>
@@ -111,6 +115,7 @@ export function HangarOverlay({
                 </button>
               ))}
             </div>
+          </div>
           </div>
         </div>
 

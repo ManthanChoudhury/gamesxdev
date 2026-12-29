@@ -1,6 +1,9 @@
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private musicTimer: number | null = null;
+  private musicStep = 0;
+  private musicMode: 'off' | 'battle' | 'boss' = 'off';
 
   constructor(muted = false) {
     this.muted = muted;
@@ -8,10 +11,71 @@ export class SoundEngine {
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    if (muted) {
+      this.stopMusicLoop();
+    } else if (this.musicMode !== 'off') {
+      this.startMusicLoop();
+    }
   }
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  setMusicMode(mode: 'off' | 'battle' | 'boss') {
+    if (this.musicMode === mode) return;
+    this.musicMode = mode;
+    if (mode === 'off' || this.muted) {
+      this.stopMusicLoop();
+    } else {
+      this.startMusicLoop();
+    }
+  }
+
+  private stopMusicLoop() {
+    if (this.musicTimer !== null) {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  private startMusicLoop() {
+    this.stopMusicLoop();
+    const bpm = this.musicMode === 'boss' ? 148 : 132;
+    const intervalMs = Math.round((60 / bpm / 2) * 1000);
+    // Original heroic anime minor/dorian bass + lead arp progression
+    const battleBass = [110, 110, 130.8, 110, 146.8, 146.8, 130.8, 98];
+    const bossBass = [82.4, 82.4, 98, 82.4, 110, 103.8, 98, 73.4];
+    const battleLead = [440, 0, 523.2, 587.3, 659.2, 0, 587.3, 523.2];
+    const bossLead = [329.6, 0, 392, 493.9, 440, 0, 392, 311.1];
+
+    this.musicTimer = window.setInterval(() => {
+      if (this.muted || this.musicMode === 'off') return;
+      const ctx = this.ctx;
+      if (!ctx || ctx.state !== 'running') return;
+      const idx = this.musicStep % 8;
+      const isBoss = this.musicMode === 'boss';
+      const bassNote = (isBoss ? bossBass : battleBass)[idx];
+      const leadNote = (isBoss ? bossLead : battleLead)[idx];
+
+      // Punchy driving bass
+      this.tone(bassNote, bassNote * 0.98, 0.14, 'sawtooth', isBoss ? 0.028 : 0.022);
+      // Soft rhythmic kick / pulse on downbeats
+      if (idx % 2 === 0) {
+        this.tone(isBoss ? 105 : 95, 36, 0.09, 'sine', 0.036);
+      }
+      // Subtle heroic anime synth arp
+      if (leadNote > 0 && (idx % 2 === 0 || this.musicStep % 16 > 7)) {
+        this.tone(leadNote, leadNote * 1.005, 0.12, 'triangle', 0.016);
+      }
+      this.musicStep++;
+    }, intervalMs);
+  }
+
+  dispose() {
+    this.stopMusicLoop();
+    this.ctx?.close().catch(() => {});
+    this.ctx = null;
   }
 
   private ensureContext(): AudioContext | null {

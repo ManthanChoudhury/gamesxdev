@@ -13,8 +13,15 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import type { ParticleSystem } from '@babylonjs/core/Particles/particleSystem';
 import { Scene } from '@babylonjs/core/scene';
 import type { WorldSpec } from '../types';
+import {
+  applyCelOutline,
+  createAnimeGlowLayer,
+  createBiomeWeather,
+  type GraphicsQuality,
+} from '../vfx/AnimeStyle';
 
 export interface ArenaObstacle {
   x: number;
@@ -33,13 +40,23 @@ export interface EnergyBeacon {
   progress: number;
 }
 
+export interface EnergonCrate {
+  id: number;
+  mesh: Mesh;
+  position: Vector3;
+  hp: number;
+  alive: boolean;
+}
+
 export interface EnvironmentHandle {
   arenaRadius: number;
   obstacles: ArenaObstacle[];
   beacons: EnergyBeacon[];
+  crates: EnergonCrate[];
   shadowGenerator: ShadowGenerator;
   update: (time: number, dt: number) => void;
   spawnBeacons: (count: number) => void;
+  spawnCrates: (count?: number) => void;
   dispose: () => void;
 }
 
@@ -49,18 +66,36 @@ function createGroundTexture(scene: Scene, world: WorldSpec): DynamicTexture {
   ctx.fillStyle = world.palette.groundBase;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle metallic/stone panel variation
-  const tile = 64;
-  for (let y = 0; y < 512; y += tile) {
-    for (let x = 0; x < 512; x += tile) {
-      const shade = ((x * 7 + y * 13) % 19) - 9;
-      ctx.fillStyle = shade > 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.09)';
-      ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+  if (world.id === 'desert') {
+    // Wind-carved sandstone striations
+    for (let y = 0; y < 512; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? 'rgba(255,210,120,0.08)' : 'rgba(60,30,10,0.12)';
+      ctx.fillRect(0, y, 512, 8);
+    }
+  } else if (world.id === 'frozen') {
+    // Crystalline glacier fracture lines
+    ctx.strokeStyle = 'rgba(180,245,255,0.22)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 18; i++) {
+      ctx.beginPath();
+      ctx.moveTo((i * 89) % 512, 0);
+      ctx.lineTo(((i * 173) + 120) % 512, 512);
+      ctx.stroke();
+    }
+  } else {
+    // Anime sci-fi panel tiles
+    const tile = 64;
+    for (let y = 0; y < 512; y += tile) {
+      for (let x = 0; x < 512; x += tile) {
+        const shade = ((x * 7 + y * 13) % 19) - 9;
+        ctx.fillStyle = shade > 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.1)';
+        ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+      }
     }
   }
 
-  // Crisp subtle seam lines
-  ctx.strokeStyle = 'rgba(0,0,0,0.36)';
+  // Crisp seam lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.34)';
   ctx.lineWidth = 3;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath();
@@ -73,9 +108,9 @@ function createGroundTexture(scene: Scene, world: WorldSpec): DynamicTexture {
     ctx.stroke();
   }
 
-  // Glowing tech conduits on major tiles
+  // Glowing accent conduits
   ctx.strokeStyle = world.palette.groundGrid;
-  ctx.globalAlpha = 0.28;
+  ctx.globalAlpha = 0.34;
   ctx.lineWidth = 4;
   ctx.strokeRect(4, 4, 504, 504);
   ctx.beginPath();
@@ -98,12 +133,11 @@ function createBuildingTexture(scene: Scene, world: WorldSpec): DynamicTexture {
   ctx.fillStyle = world.palette.buildingBase;
   ctx.fillRect(0, 0, 256, 512);
 
-  // Architectural window bands
-  for (let y = 16; y < 500; y += 28) {
-    for (let x = 14; x < 242; x += 32) {
+  for (let y = 16; y < 500; y += 26) {
+    for (let x = 14; x < 242; x += 30) {
       const lit = ((x * 3 + y * 5) % 11) > 4;
       ctx.fillStyle = lit ? world.palette.buildingGlow : 'rgba(255,255,255,0.06)';
-      ctx.globalAlpha = lit ? 0.55 + ((x + y) % 5) * 0.08 : 0.35;
+      ctx.globalAlpha = lit ? 0.62 + ((x + y) % 5) * 0.08 : 0.3;
       ctx.fillRect(x, y, 18, 12);
     }
   }
@@ -117,29 +151,30 @@ function createSkyTexture(scene: Scene, world: WorldSpec): DynamicTexture {
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, world.palette.skyTop);
-  grad.addColorStop(0.55, world.palette.skyBottom);
-  grad.addColorStop(0.8, world.palette.fog);
+  grad.addColorStop(0.52, world.palette.skyBottom);
+  grad.addColorStop(0.78, world.palette.fog);
   grad.addColorStop(1, world.palette.skyTop);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 512);
 
-  // Distant stars / atmospheric particles
-  for (let i = 0; i < 120; i++) {
+  // Crisp anime cel clouds / star bands
+  for (let i = 0; i < 140; i++) {
     const sx = (i * 73) % 256;
     const sy = (i * 41) % 250;
-    const r = i % 7 === 0 ? 1.8 : 1.0;
+    const r = i % 7 === 0 ? 2.1 : 1.0;
     ctx.fillStyle = `rgba(255,255,255,${0.25 + (i % 5) * 0.14})`;
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Horizon glow band
-  const horizon = ctx.createRadialGradient(128, 280, 10, 128, 280, 180);
-  horizon.addColorStop(0, world.palette.accent + '66');
+  // Horizon anime sun/rift halo
+  const horizon = ctx.createRadialGradient(128, 270, 8, 128, 270, 175);
+  horizon.addColorStop(0, world.palette.accent + '88');
+  horizon.addColorStop(0.5, world.palette.accent + '28');
   horizon.addColorStop(1, 'transparent');
   ctx.fillStyle = horizon;
-  ctx.fillRect(0, 160, 256, 220);
+  ctx.fillRect(0, 140, 256, 250);
 
   tex.update();
   return tex;
@@ -159,16 +194,15 @@ function createProceduralEnvTexture(scene: Scene, world: WorldSpec): RawCubeText
         const u = x / (size - 1);
         let c: Color3;
         if (mode === 'py') {
-          c = Color3.Lerp(mid, top, 0.65);
+          c = Color3.Lerp(mid, top, 0.7);
         } else if (mode === 'ny') {
           c = bot.scale(0.8);
         } else {
-          // Bright specular horizon band + studio key highlight
           const horizon = Math.exp(-Math.pow((v - 0.45) * 4.5, 2));
-          const base = Color3.Lerp(top.scale(0.85), bot.scale(0.7), v);
-          c = Color3.Lerp(base, mid.scale(1.15), horizon * 0.6);
+          const base = Color3.Lerp(top.scale(0.88), bot.scale(0.68), v);
+          c = Color3.Lerp(base, mid.scale(1.18), horizon * 0.65);
           if ((mode === 'pz' || mode === 'px') && Math.hypot(u - 0.5, v - 0.3) < 0.35) {
-            c = Color3.Lerp(c, new Color3(1, 1, 1), 0.45);
+            c = Color3.Lerp(c, new Color3(1, 1, 1), 0.48);
           }
         }
         const idx = (y * size + x) * 4;
@@ -181,7 +215,7 @@ function createProceduralEnvTexture(scene: Scene, world: WorldSpec): RawCubeText
     return data;
   };
 
-  const tex = new RawCubeTexture(
+  return new RawCubeTexture(
     scene,
     [makeFace('px'), makeFace('nx'), makeFace('py'), makeFace('ny'), makeFace('pz'), makeFace('nz')],
     size,
@@ -190,15 +224,20 @@ function createProceduralEnvTexture(scene: Scene, world: WorldSpec): RawCubeText
     true,
     false
   );
-  return tex;
 }
 
-export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHandle {
+export function buildEnvironment(
+  scene: Scene,
+  world: WorldSpec,
+  quality: GraphicsQuality = 'high'
+): EnvironmentHandle {
   const root = new TransformNode(`env_${world.id}`, scene);
   const arenaRadius = 46;
   const obstacles: ArenaObstacle[] = [];
   const beacons: EnergyBeacon[] = [];
+  const crates: EnergonCrate[] = [];
   const animatedRings: Mesh[] = [];
+  const floaters: Array<{ mesh: Mesh; baseY: number; phase: number }> = [];
   const searchlights: Mesh[] = [];
 
   // Scene atmosphere & procedural PBR environment reflections
@@ -212,13 +251,17 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
   }
   const envTex = createProceduralEnvTexture(scene, world);
   scene.environmentTexture = envTex;
-  scene.environmentIntensity = 1.05;
+  scene.environmentIntensity = 1.08;
 
-  // Lighting: sky hemisphere + key sun + cool/accent back rim light
+  // Tuned Anime Glow Layer + Weather Particles
+  const glowLayer = createAnimeGlowLayer(scene, quality);
+  const weather: ParticleSystem | null = createBiomeWeather(scene, world.id, quality);
+
+  // Lighting: sky hemisphere + key sun + anime accent back rim light
   const hemi = new HemisphericLight(`hemi_${world.id}`, new Vector3(0, 1, 0), scene);
   hemi.diffuse = Color3.FromHexString(world.palette.ambient);
   hemi.groundColor = Color3.FromHexString(world.palette.groundBase).scale(0.65);
-  hemi.intensity = 0.92;
+  hemi.intensity = 0.94;
 
   const sun = new DirectionalLight(`sun_${world.id}`, new Vector3(-0.45, -0.82, 0.35), scene);
   sun.position = new Vector3(38, 68, -28);
@@ -227,14 +270,15 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
 
   const rim = new DirectionalLight(`rim_${world.id}`, new Vector3(0.5, -0.35, -0.78), scene);
   rim.diffuse = Color3.FromHexString(world.palette.accent);
-  rim.intensity = 0.72;
+  rim.intensity = 0.85;
 
-  const shadowGenerator = new ShadowGenerator(1024, sun);
-  shadowGenerator.useBlurExponentialShadowMap = true;
-  shadowGenerator.blurKernel = 16;
+  const shadowMapSize = quality === 'high' ? 1024 : 512;
+  const shadowGenerator = new ShadowGenerator(shadowMapSize, sun);
+  shadowGenerator.useBlurExponentialShadowMap = quality === 'high';
+  shadowGenerator.blurKernel = 14;
 
   // Sky dome
-  const sky = MeshBuilder.CreateSphere(`sky_${world.id}`, { diameter: 340, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);
+  const sky = MeshBuilder.CreateSphere(`sky_${world.id}`, { diameter: 360, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);
   const skyMat = new StandardMaterial(`sky_mat_${world.id}`, scene);
   skyMat.emissiveTexture = createSkyTexture(scene, world);
   skyMat.disableLighting = true;
@@ -251,79 +295,80 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
   gMat.baseTexture = groundTex;
   gMat.emissiveTexture = groundTex;
   gMat.emissiveColor = Color3.FromHexString(world.palette.accent).scale(0.24);
-  gMat.metallic = world.id === 'desert' ? 0.08 : 0.32;
-  gMat.roughness = world.id === 'frozen' ? 0.25 : 0.55;
+  gMat.metallic = world.id === 'desert' ? 0.08 : 0.34;
+  gMat.roughness = world.id === 'frozen' ? 0.2 : 0.52;
   ground.material = gMat;
   ground.parent = root;
 
-  // Central heroic landing pad emblem
   const accentMat = new StandardMaterial(`env_accent_${world.id}`, scene);
   accentMat.diffuseColor = Color3.FromHexString(world.palette.accent);
-  accentMat.emissiveColor = Color3.FromHexString(world.palette.accent).scale(1.4);
+  accentMat.emissiveColor = Color3.FromHexString(world.palette.accent).scale(1.65);
 
-  const centerRing = MeshBuilder.CreateTorus('arena_center_ring', { diameter: 14, thickness: 0.26, tessellation: 48 }, scene);
+  const postMat = new PBRMetallicRoughnessMaterial(`post_mat_${world.id}`, scene);
+  postMat.baseColor = Color3.FromHexString(world.palette.buildingBase);
+  postMat.metallic = 0.65;
+  postMat.roughness = 0.34;
+
+  const barrierMat = new StandardMaterial(`barrier_mat_${world.id}`, scene);
+  barrierMat.diffuseColor = Color3.FromHexString(world.palette.accent);
+  barrierMat.emissiveColor = Color3.FromHexString(world.palette.accent).scale(0.65);
+  barrierMat.alpha = 0.14;
+
+  // Arena rings
+  const centerRing = MeshBuilder.CreateTorus('arena_center_ring', { diameter: 14, thickness: 0.28, tessellation: 48 }, scene);
   centerRing.position.y = 0.06;
   centerRing.material = accentMat;
   centerRing.parent = root;
 
-  const outerRing = MeshBuilder.CreateTorus('arena_outer_ring', { diameter: arenaRadius * 2, thickness: 0.48, tessellation: 64 }, scene);
-  outerRing.position.y = 0.14;
+  const outerRing = MeshBuilder.CreateTorus('arena_outer_ring', { diameter: arenaRadius * 2, thickness: 0.52, tessellation: 64 }, scene);
+  outerRing.position.y = 0.15;
   outerRing.material = accentMat;
   outerRing.parent = root;
 
-  // Subtle translucent energy boundary posts around the perimeter
-  const postMat = new PBRMetallicRoughnessMaterial(`post_mat_${world.id}`, scene);
-  postMat.baseColor = Color3.FromHexString(world.palette.buildingBase);
-  postMat.metallic = 0.65;
-  postMat.roughness = 0.35;
-
-  const barrierMat = new StandardMaterial(`barrier_mat_${world.id}`, scene);
-  barrierMat.diffuseColor = Color3.FromHexString(world.palette.accent);
-  barrierMat.emissiveColor = Color3.FromHexString(world.palette.accent).scale(0.6);
-  barrierMat.alpha = 0.12;
-
+  // Perimeter energy posts
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     const px = Math.cos(a) * arenaRadius;
     const pz = Math.sin(a) * arenaRadius;
-    const post = MeshBuilder.CreateBox(`post_${i}`, { width: 1.4, height: 4.2, depth: 1.4 }, scene);
-    post.position = new Vector3(px, 2.1, pz);
+    const post = MeshBuilder.CreateBox(`post_${i}`, { width: 1.4, height: 4.5, depth: 1.4 }, scene);
+    post.position = new Vector3(px, 2.25, pz);
     post.rotation.y = -a;
     post.material = postMat;
     post.parent = root;
+    applyCelOutline(post, 0.06);
 
-    const strip = MeshBuilder.CreateBox(`post_strip_${i}`, { width: 0.3, height: 3.4, depth: 1.5 }, scene);
-    strip.position = new Vector3(px, 2.1, pz);
+    const strip = MeshBuilder.CreateBox(`post_strip_${i}`, { width: 0.32, height: 3.6, depth: 1.52 }, scene);
+    strip.position = new Vector3(px, 2.25, pz);
     strip.rotation.y = -a;
     strip.material = accentMat;
     strip.parent = root;
   }
 
-  // Interior tactical pylons / ruins (for spatial depth & cover)
-  const pylonCount = 4;
-  for (let i = 0; i < pylonCount; i++) {
-    const a = (i / pylonCount) * Math.PI * 2 + Math.PI / 4;
+  // Interior tactical cover pylons styled per biome
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     const dist = 22;
     const ox = Math.cos(a) * dist;
     const oz = Math.sin(a) * dist;
-    const h = world.id === 'desert' ? 5.5 : world.id === 'frozen' ? 7.2 : 4.8;
+    const h = world.id === 'desert' ? 5.8 : world.id === 'frozen' ? 8.0 : world.id === 'fortress' ? 6.4 : 4.8;
 
     const pylon = MeshBuilder.CreateCylinder(
       `pylon_${i}`,
       {
         height: h,
-        diameterTop: world.id === 'frozen' ? 0.6 : 2.6,
-        diameterBottom: 3.4,
-        tessellation: 6,
+        diameterTop: world.id === 'frozen' ? 0.5 : world.id === 'desert' ? 1.8 : 2.6,
+        diameterBottom: 3.5,
+        tessellation: world.id === 'desert' ? 4 : 6,
       },
       scene
     );
     pylon.position = new Vector3(ox, h / 2, oz);
     pylon.material = postMat;
     pylon.parent = root;
+    applyCelOutline(pylon, 0.07);
     shadowGenerator.addShadowCaster(pylon);
 
-    const halo = MeshBuilder.CreateTorus(`pylon_ring_${i}`, { diameter: 3.6, thickness: 0.16, tessellation: 18 }, scene);
+    const halo = MeshBuilder.CreateTorus(`pylon_ring_${i}`, { diameter: 3.7, thickness: 0.18, tessellation: 18 }, scene);
     halo.position = new Vector3(ox, h * 0.72, oz);
     halo.material = accentMat;
     halo.parent = root;
@@ -332,52 +377,149 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
     obstacles.push({ x: ox, z: oz, radius: 2.3 });
   }
 
-  // Surrounding distant skyline / towers / spires
+  // --- World-Unique Horizon Architecture & Landmarks ---
   const bTex = createBuildingTexture(scene, world);
   const bMat = new PBRMetallicRoughnessMaterial(`bmat_${world.id}`, scene);
   bMat.baseTexture = bTex;
   bMat.emissiveTexture = bTex;
   bMat.emissiveColor = Color3.FromHexString(world.palette.buildingGlow).scale(0.45);
-  bMat.metallic = 0.55;
+  bMat.metallic = 0.52;
   bMat.roughness = 0.4;
 
-  const towerCount = 28;
-  for (let i = 0; i < towerCount; i++) {
-    const angle = (i / towerCount) * Math.PI * 2 + (i % 2 === 0 ? 0.03 : -0.04);
-    const dist = 62 + ((i * 17) % 40);
-    const height = 22 + ((i * 29) % 58);
-    const width = 9 + ((i * 11) % 10);
-    const depth = 9 + ((i * 7) % 10);
+  if (world.id === 'desert') {
+    // Colossal stepped pyramid temple + tilted obelisks
+    const pyramid = MeshBuilder.CreateCylinder('desert_pyramid', { height: 48, diameterTop: 6, diameterBottom: 74, tessellation: 4 }, scene);
+    pyramid.position = new Vector3(0, 22, 92);
+    pyramid.rotation.y = Math.PI / 4;
+    pyramid.material = postMat;
+    pyramid.parent = root;
+    applyCelOutline(pyramid, 0.14);
 
-    const tower = world.id === 'frozen'
-      ? MeshBuilder.CreateCylinder(`spire_${i}`, { height, diameterTop: 1.5, diameterBottom: width * 1.2, tessellation: 5 }, scene)
-      : MeshBuilder.CreateBox(`tower_${i}`, { width, height, depth }, scene);
-
-    tower.position = new Vector3(Math.cos(angle) * dist, height / 2 - 4, Math.sin(angle) * dist);
-    tower.rotation.y = angle;
-    tower.material = bMat;
-    tower.parent = root;
-
-    // Accent roof beacon / crown
-    if (i % 3 === 0) {
-      const cap = MeshBuilder.CreateBox(`cap_${i}`, { width: width * 0.9, height: 0.7, depth: depth * 0.9 }, scene);
-      cap.position = new Vector3(Math.cos(angle) * dist, height - 3.6, Math.sin(angle) * dist);
-      cap.rotation.y = angle;
-      cap.material = accentMat;
-      cap.parent = root;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const dist = 66 + (i % 3) * 14;
+      const ob = MeshBuilder.CreateCylinder(`obelisk_${i}`, { height: 22 + (i % 4) * 12, diameterTop: 1.4, diameterBottom: 8, tessellation: 4 }, scene);
+      ob.position = new Vector3(Math.cos(a) * dist, 10, Math.sin(a) * dist);
+      ob.rotation.z = ((i % 3) - 1) * 0.16;
+      ob.material = bMat;
+      ob.parent = root;
     }
+  } else if (world.id === 'frozen') {
+    // Crystalline glacier spires + overhead aurora ribbon rings
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const dist = 62 + ((i * 19) % 34);
+      const h = 24 + ((i * 23) % 52);
+      const spire = MeshBuilder.CreateCylinder(`spire_${i}`, { height: h, diameterTop: 0.8, diameterBottom: 11, tessellation: 5 }, scene);
+      spire.position = new Vector3(Math.cos(a) * dist, h / 2 - 4, Math.sin(a) * dist);
+      spire.rotation.z = Math.sin(i) * 0.12;
+      spire.material = bMat;
+      spire.parent = root;
+    }
+    const aurora = MeshBuilder.CreateTorus('frozen_aurora', { diameter: 118, thickness: 1.6, tessellation: 64 }, scene);
+    aurora.position = new Vector3(0, 48, 22);
+    aurora.rotation.x = 0.25;
+    aurora.rotation.z = 0.18;
+    aurora.material = accentMat;
+    aurora.parent = root;
+    animatedRings.push(aurora);
+  } else if (world.id === 'fortress') {
+    // Glowing lava moat ring + jagged obsidian citadel bastions
+    const lavaMat = new StandardMaterial('lava_moat', scene);
+    lavaMat.diffuseColor = Color3.FromHexString('#f97316');
+    lavaMat.emissiveColor = Color3.FromHexString('#ef4444').scale(2.2);
+    const moat = MeshBuilder.CreateTorus('fortress_moat', { diameter: 110, thickness: 6.5, tessellation: 48 }, scene);
+    moat.position.y = -0.35;
+    moat.material = lavaMat;
+    moat.parent = root;
 
-    // Dramatic searchlight shafts on hero landmarks
-    if (i % 7 === 0) {
-      const beam = MeshBuilder.CreateCylinder(`beam_${i}`, { height: 70, diameterTop: 6.5, diameterBottom: 0.6, tessellation: 12 }, scene);
-      beam.position = new Vector3(Math.cos(angle) * dist, height + 24, Math.sin(angle) * dist);
-      beam.material = barrierMat;
-      beam.parent = root;
-      searchlights.push(beam);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const dist = 68;
+      const h = i % 2 === 0 ? 52 : 34;
+      const wall = MeshBuilder.CreateBox(`fwall_${i}`, { width: 12, height: h, depth: 12 }, scene);
+      wall.position = new Vector3(Math.cos(a) * dist, h / 2 - 4, Math.sin(a) * dist);
+      wall.rotation.y = a;
+      wall.material = postMat;
+      wall.parent = root;
+      const crown = MeshBuilder.CreateCylinder(`fcrown_${i}`, { height: 10, diameterTop: 0.4, diameterBottom: 9, tessellation: 4 }, scene);
+      crown.position = new Vector3(Math.cos(a) * dist, h + 1, Math.sin(a) * dist);
+      crown.material = accentMat;
+      crown.parent = root;
+    }
+  } else if (world.id === 'galactic') {
+    // Colossal glowing orbital warp gate + floating star-deck rings
+    const warpGate = MeshBuilder.CreateTorus('warp_gate', { diameter: 66, thickness: 3.2, tessellation: 64 }, scene);
+    warpGate.position = new Vector3(0, 34, 86);
+    warpGate.material = accentMat;
+    warpGate.parent = root;
+    animatedRings.push(warpGate);
+
+    const innerGate = MeshBuilder.CreateTorus('warp_inner', { diameter: 52, thickness: 1.2, tessellation: 48 }, scene);
+    innerGate.position = new Vector3(0, 34, 86);
+    innerGate.material = barrierMat;
+    innerGate.parent = root;
+    animatedRings.push(innerGate);
+
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const gantry = MeshBuilder.CreateBox(`gantry_${i}`, { width: 6, height: 18 + (i % 3) * 14, depth: 8 }, scene);
+      gantry.position = new Vector3(Math.cos(a) * 68, 8, Math.sin(a) * 68);
+      gantry.rotation.y = a;
+      gantry.material = bMat;
+      gantry.parent = root;
+    }
+  } else if (world.id === 'final') {
+    // Giant cracked celestial halo + floating shattered rift monoliths
+    const halo = MeshBuilder.CreateTorus('final_halo', { diameter: 102, thickness: 2.2, tessellation: 64 }, scene);
+    halo.position = new Vector3(0, 44, 0);
+    halo.rotation.x = 0.22;
+    halo.material = accentMat;
+    halo.parent = root;
+    animatedRings.push(halo);
+
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const dist = 56 + (i % 3) * 14;
+      const baseY = 14 + (i % 5) * 8;
+      const shard = MeshBuilder.CreatePolyhedron(`shard_${i}`, { type: 1, size: 5.2 + (i % 3) * 2 }, scene);
+      shard.position = new Vector3(Math.cos(a) * dist, baseY, Math.sin(a) * dist);
+      shard.material = bMat;
+      shard.parent = root;
+      floaters.push({ mesh: shard, baseY, phase: i * 0.8 });
+    }
+  } else {
+    // Earth: Neo City — skyline skyscrapers + holo overpass arches + soaring sky beams
+    for (let i = 0; i < 28; i++) {
+      const angle = (i / 28) * Math.PI * 2 + (i % 2 === 0 ? 0.03 : -0.04);
+      const dist = 62 + ((i * 17) % 38);
+      const height = 24 + ((i * 29) % 60);
+      const width = 9 + ((i * 11) % 10);
+      const depth = 9 + ((i * 7) % 10);
+      const tower = MeshBuilder.CreateBox(`tower_${i}`, { width, height, depth }, scene);
+      tower.position = new Vector3(Math.cos(angle) * dist, height / 2 - 4, Math.sin(angle) * dist);
+      tower.rotation.y = angle;
+      tower.material = bMat;
+      tower.parent = root;
+
+      if (i % 3 === 0) {
+        const cap = MeshBuilder.CreateBox(`cap_${i}`, { width: width * 0.9, height: 0.8, depth: depth * 0.9 }, scene);
+        cap.position = new Vector3(Math.cos(angle) * dist, height - 3.6, Math.sin(angle) * dist);
+        cap.rotation.y = angle;
+        cap.material = accentMat;
+        cap.parent = root;
+      }
+      if (i % 7 === 0) {
+        const beam = MeshBuilder.CreateCylinder(`beam_${i}`, { height: 74, diameterTop: 7, diameterBottom: 0.6, tessellation: 12 }, scene);
+        beam.position = new Vector3(Math.cos(angle) * dist, height + 24, Math.sin(angle) * dist);
+        beam.material = barrierMat;
+        beam.parent = root;
+        searchlights.push(beam);
+      }
     }
   }
 
-  // Floating orbital Command Ring high above the arena
+  // Orbital Command Ring high above the arena
   const skyRing = MeshBuilder.CreateTorus('orbital_ring', { diameter: 96, thickness: 0.65, tessellation: 64 }, scene);
   skyRing.position = new Vector3(0, 56, 0);
   skyRing.rotation.x = 0.08;
@@ -391,6 +533,11 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
       b.node.dispose();
     });
     beacons.length = 0;
+  };
+
+  const clearCrates = () => {
+    crates.forEach((c) => c.mesh.dispose());
+    crates.length = 0;
   };
 
   const spawnBeacons = (count: number) => {
@@ -410,7 +557,7 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
 
       const crystalMat = new StandardMaterial(`b_cmat_${i}`, scene);
       crystalMat.diffuseColor = Color3.FromHexString('#fbbf24');
-      crystalMat.emissiveColor = Color3.FromHexString('#f59e0b').scale(1.8);
+      crystalMat.emissiveColor = Color3.FromHexString('#f59e0b').scale(2.0);
 
       const crystal = MeshBuilder.CreatePolyhedron(`b_cry_${i}`, { type: 1, size: 0.72 }, scene);
       crystal.position.y = 2.0;
@@ -427,16 +574,26 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
       light.intensity = 18;
       light.range = 16;
 
-      beacons.push({
-        id: i,
-        node,
-        position: pos,
-        crystal,
-        ring,
-        light,
-        activated: false,
-        progress: 0,
-      });
+      beacons.push({ id: i, node, position: pos, crystal, ring, light, activated: false, progress: 0 });
+    }
+  };
+
+  const spawnCrates = (count = 5) => {
+    clearCrates();
+    const crateMat = new StandardMaterial(`crate_mat_${world.id}`, scene);
+    crateMat.diffuseColor = Color3.FromHexString('#0ea5e9');
+    crateMat.emissiveColor = Color3.FromHexString('#38bdf8').scale(1.2);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const dist = 12 + (i % 2) * 16;
+      const pos = new Vector3(Math.cos(a) * dist, 0.85, Math.sin(a) * dist);
+      const box = MeshBuilder.CreateBox(`ecrate_${i}`, { size: 1.55 }, scene);
+      box.position.copyFrom(pos);
+      box.rotation.y = a;
+      box.material = crateMat;
+      box.parent = root;
+      applyCelOutline(box, 0.06, '#05080f');
+      crates.push({ id: i, mesh: box, position: pos, hp: 30, alive: true });
     }
   };
 
@@ -444,11 +601,17 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
     arenaRadius,
     obstacles,
     beacons,
+    crates,
     shadowGenerator,
     spawnBeacons,
+    spawnCrates,
     update: (time, dt) => {
       animatedRings.forEach((r, idx) => {
-        r.rotation.y += dt * (idx === animatedRings.length - 1 ? 0.06 : 0.45);
+        r.rotation.y += dt * (idx === animatedRings.length - 1 ? 0.06 : 0.42);
+      });
+      floaters.forEach((f) => {
+        f.mesh.position.y = f.baseY + Math.sin(time * 0.9 + f.phase) * 2.2;
+        f.mesh.rotation.y += dt * 0.22;
       });
       searchlights.forEach((beam, idx) => {
         beam.rotation.z = Math.sin(time * 0.4 + idx) * 0.25;
@@ -458,9 +621,15 @@ export function buildEnvironment(scene: Scene, world: WorldSpec): EnvironmentHan
         b.crystal.position.y = 2.0 + Math.sin(time * 2.5 + idx) * 0.25;
         b.ring.scaling.setAll(b.activated ? 1.15 : 0.95 + Math.sin(time * 3 + idx) * 0.08);
       });
+      crates.forEach((c, idx) => {
+        if (c.alive) c.mesh.position.y = 0.82 + Math.sin(time * 2.2 + idx) * 0.08;
+      });
     },
     dispose: () => {
       clearBeacons();
+      clearCrates();
+      weather?.dispose();
+      glowLayer?.dispose();
       root.dispose();
       hemi.dispose();
       sun.dispose();

@@ -869,3 +869,67 @@ body,
   border-color: var(--line);
   color: var(--text-muted);
 }
+
+/* --- Anime Impact Frame Flash & Radial Speed Lines --- */
+.anime-impact-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.72) 0%, rgba(254, 240, 138, 0.32) 55%, rgba(255, 255, 255, 0.14) 100%);
+  pointer-events: none;
+  mix-blend-mode: screen;
+  animation: impactFlash 0.14s ease-out forwards;
+}
+
+@keyframes impactFlash {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.anime-speed-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0.16) 0deg 1.4deg,
+    transparent 1.4deg 8deg
+  );
+  -webkit-mask-image: radial-gradient(circle, transparent 34%, black 72%);
+  mask-image: radial-gradient(circle, transparent 34%, black 72%);
+  animation: speedSpin 0.18s linear infinite;
+}
+
+@keyframes speedSpin {
+  0% {
+    transform: scale(1.0);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.0);
+    opacity: 0.78;
+  }
+}
+
+/* --- Enemy Poise / Stagger Micro-Bar --- */
+.enemy-poise-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.enemy-poise-fill {
+  height: 100%;
+  background: #fde047;
+  transition: width 0.1s linear;
+}

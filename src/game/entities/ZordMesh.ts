@@ -6,6 +6,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { ZordSpec } from '../types';
+import { applyRigCelOutline } from '../vfx/AnimeStyle';
 
 export interface MechRig {
   root: TransformNode;
@@ -15,7 +16,7 @@ export interface MechRig {
   leftLeg: TransformNode;
   rightLeg: TransformNode;
   swordNode?: TransformNode;
-  animate: (time: number, moveSpeed: number, attackProgress: number) => void;
+  animate: (time: number, moveSpeed: number, attackProgress: number, comboStep?: number) => void;
   dispose: () => void;
 }
 
@@ -437,6 +438,8 @@ export function buildMegazord(scene: Scene): MechRig {
   sBlade.material = bladeGlow;
   sBlade.parent = swordNode;
 
+  applyRigCelOutline(root.getChildMeshes(), 0.11, '#05080f');
+
   return {
     root,
     body,
@@ -445,7 +448,7 @@ export function buildMegazord(scene: Scene): MechRig {
     leftLeg,
     rightLeg,
     swordNode,
-    animate: (time, moveSpeed, attackProgress) => {
+    animate: (time, moveSpeed, attackProgress, comboStep = 0) => {
       if (moveSpeed > 0.08) {
         const s = Math.sin(time * 4.4);
         leftLeg.rotation.x = s * 0.38;
@@ -460,11 +463,25 @@ export function buildMegazord(scene: Scene): MechRig {
       }
       if (attackProgress > 0) {
         const swing = Math.sin(attackProgress * Math.PI);
-        rightArm.rotation.x = -2.1 + attackProgress * 3.1;
-        body.rotation.y = (attackProgress - 0.5) * 0.9;
-        body.rotation.x = swing * 0.12;
+        if (comboStep === 1) {
+          rightArm.rotation.x = -1.2;
+          rightArm.rotation.y = 1.4 - attackProgress * 2.8;
+          body.rotation.y = 0.65 - attackProgress * 1.3;
+          body.rotation.x = swing * 0.08;
+        } else if (comboStep === 2) {
+          rightArm.rotation.x = -2.4 + attackProgress * 3.5;
+          leftArm.rotation.x = -1.6 + attackProgress * 2.2;
+          body.rotation.y = (attackProgress - 0.5) * 1.25;
+          body.rotation.x = swing * 0.22;
+        } else {
+          rightArm.rotation.x = -2.1 + attackProgress * 3.1;
+          rightArm.rotation.y = 0;
+          body.rotation.y = (attackProgress - 0.5) * 0.9;
+          body.rotation.x = swing * 0.12;
+        }
       } else {
         rightArm.rotation.x = -0.35 + Math.sin(time * 1.8) * 0.05;
+        rightArm.rotation.y = 0;
         body.rotation.y = 0;
         body.rotation.x = 0;
       }
