@@ -83,6 +83,10 @@ export function App() {
             setSaveData(SaveManager.load());
           }}
           onPreviewTier={(tier) => engineRef.current?.previewTier(tier)}
+          onPurchaseUpgrade={(key) => {
+            const { data, ok } = SaveManager.purchaseUpgrade(key);
+            if (ok) setSaveData(data);
+          }}
           onBack={() => navigate('title')}
           onDeploy={() => handleStartLevel(saveData.unlockedLevel)}
         />

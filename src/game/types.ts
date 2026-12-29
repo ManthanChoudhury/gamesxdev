@@ -175,7 +175,18 @@ export interface RadarSnapshot {
   playerZ: number;
   playerYaw: number;
   enemies: Array<{ x: number; z: number; isBoss: boolean; isBrute: boolean }>;
+  allies: Array<{ x: number; z: number; color: string }>;
   beacons: Array<{ x: number; z: number; activated: boolean }>;
+}
+
+export type UpgradeKey = 'weapon' | 'armor' | 'zord';
+
+export type SquadUpgrades = Record<UpgradeKey, number>;
+
+export const UPGRADE_MAX_LEVEL = 5;
+
+export function getUpgradeCost(currentLevel: number): number {
+  return 100 + currentLevel * 80;
 }
 
 export interface HudSnapshot {
@@ -241,8 +252,10 @@ export interface HudSnapshot {
   lockTarget: { id: number; name: string; x: number; y: number } | null;
   radar: RadarSnapshot;
   droneCount: number;
+  allyCount: number;
   lastRewards: {
     xp: number;
+    cores: number;
     score: number;
     stars: number;
     unlockedGold: boolean;
@@ -256,6 +269,8 @@ export interface SaveData {
   goldUnlocked: boolean;
   selectedRanger: RangerId;
   rangerXp: Record<RangerId, number>;
+  morphCores: number;
+  upgrades: SquadUpgrades;
   totalScore: number;
   muted: boolean;
 }

@@ -821,3 +821,51 @@ body,
   background: #22c55e;
   box-shadow: 0 0 6px #22c55e;
 }
+
+.radar-ally {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  transform: translate(-50%, -50%);
+}
+
+/* --- Hangar Upgrades --- */
+.upgrade-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.72);
+  padding: 0.45rem 0.65rem;
+}
+
+.upgrade-btn {
+  appearance: none;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fef08a;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.35rem 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  cursor: pointer;
+  min-width: 66px;
+  justify-content: center;
+}
+
+.upgrade-btn:hover:not(:disabled) {
+  background: rgba(251, 191, 36, 0.32);
+}
+
+.upgrade-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-color: var(--line);
+  color: var(--text-muted);
+}

@@ -1,14 +1,11 @@
-import {
-  Color3,
-  Engine,
-  FreeCamera,
-  Matrix,
-  Mesh,
-  MeshBuilder,
-  Scene,
-  StandardMaterial,
-  Vector3,
-} from '@babylonjs/core';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Scene } from '@babylonjs/core/scene';
 import { SoundEngine } from './audio/SoundEngine';
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
 import { RANGER_MAP, RANGERS } from './data/rangers';
@@ -43,6 +40,17 @@ interface ShockDrone {
   angle: number;
   life: number;
   fireCd: number;
+}
+
+interface AllyRanger {
+  id: RangerId;
+  rig: RangerRig;
+  position: Vector3;
+  yaw: number;
+  attackCd: number;
+  attackTimer: number;
+  comboStep: number;
+  moveSpeed: number;
 }
 
 export class GameEngine {
@@ -106,6 +114,7 @@ export class GameEngine {
   private dashDir = new Vector3(0, 0, 1);
   private lockedEnemyId: number | null = null;
   private drones: ShockDrone[] = [];
+  private allies: AllyRanger[] = [];
 
   // Zord / Megazord active mode
   private isZordActive = false;
@@ -396,15 +405,17 @@ export class GameEngine {
     this.setupEnvironmentForWorld(world.id);
     this.spawnRangerRig(this.activeRangerId, 1);
 
-    // Initialize Ranger HP pool scaled by saved XP level (+6% HP per level above 1)
+    // Initialize Ranger HP pool scaled by saved XP level (+6%/lv) and Armor Plating (+12%/lv)
     const save = SaveManager.load();
+    const armorMult = 1 + (save.upgrades.armor ?? 0) * 0.12;
     RANGERS.forEach((r) => {
       const lvl = xpToLevel(save.rangerXp[r.id] ?? 0);
-      this.rangerHpMap[r.id] = Math.round(r.baseHp * (1 + (lvl - 1) * 0.06));
+      this.rangerHpMap[r.id] = Math.round(r.baseHp * (1 + (lvl - 1) * 0.06) * armorMult);
     });
     const spec = RANGER_MAP[this.activeRangerId];
     this.maxHp = this.rangerHpMap[this.activeRangerId];
     this.hp = this.maxHp;
+    this.zordMaxTime = 24 + (save.upgrades.zord ?? 0) * 4;
     this.tier = 1; // Start morphed into Ranger Mode for immediate hero feel
     this.energy = 60;
     this.zordCharge = this.levelSpec.isBossLevel ? 100 : 65;
@@ -424,6 +435,7 @@ export class GameEngine {
     this.rangerRig?.root.position.copyFrom(this.playerPos);
     this.rangerRig?.setTransformationTier(this.tier);
 
+    this.spawnAllies();
     this.spawnWave(0);
     this.showBanner(`LEVEL ${this.levelSpec.level}: ${this.levelSpec.title.toUpperCase()}`, this.levelSpec.objective, spec.emissiveColor);
     this.emitHud();
@@ -529,6 +541,44 @@ export class GameEngine {
     if (this.rangerRig) {
       this.rangerRig.root.setEnabled(true);
     }
+    this.allies.forEach((a) => {
+      a.rig.root.setEnabled(true);
+      a.position.copyFrom(this.playerPos.add(new Vector3((Math.random() - 0.5) * 6, 0, -2)));
+      a.rig.root.position.copyFrom(a.position);
+    });
+  }
+
+  private disposeAllies() {
+    this.allies.forEach((a) => a.rig.dispose());
+    this.allies = [];
+  }
+
+  private spawnAllies() {
+    this.disposeAllies();
+    const candidates = RANGERS.filter(
+      (r) => r.id !== this.activeRangerId && (r.id !== 'gold' || this.goldUnlocked) && this.rangerHpMap[r.id] > 0
+    ).slice(0, 2);
+
+    candidates.forEach((spec, i) => {
+      const side = i === 0 ? -3.4 : 3.4;
+      const startPos = new Vector3(this.playerPos.x + side, 0, this.playerPos.z - 1.8);
+      const rig = new RangerRig(this.scene, spec, `ally_${spec.id}`);
+      rig.root.position.copyFrom(startPos);
+      rig.setTransformationTier(1);
+      if (this.env) {
+        rig.root.getChildMeshes().forEach((m) => this.env!.shadowGenerator.addShadowCaster(m));
+      }
+      this.allies.push({
+        id: spec.id,
+        rig,
+        position: startPos,
+        yaw: 0,
+        attackCd: 0.4 + i * 0.25,
+        attackTimer: 0,
+        comboStep: 0,
+        moveSpeed: 0,
+      });
+    });
   }
 
   private clearCombatEntities() {
@@ -549,6 +599,7 @@ export class GameEngine {
       d.mesh.dispose();
     });
     this.drones = [];
+    this.disposeAllies();
     this.lockedEnemyId = null;
   }
 
@@ -623,13 +674,22 @@ export class GameEngine {
   }
 
   private getRangerMaxHp(id: RangerId = this.activeRangerId): number {
-    const lvl = this.getRangerLevel(id);
-    return Math.round(RANGER_MAP[id].baseHp * (1 + (lvl - 1) * 0.06));
+    const save = SaveManager.load();
+    const lvl = xpToLevel(save.rangerXp[id] ?? 0);
+    const armorMult = 1 + (save.upgrades.armor ?? 0) * 0.12;
+    return Math.round(RANGER_MAP[id].baseHp * (1 + (lvl - 1) * 0.06) * armorMult);
   }
 
   private getRangerDamageMult(id: RangerId = this.activeRangerId): number {
-    const lvl = this.getRangerLevel(id);
-    return 1 + (lvl - 1) * 0.05;
+    const save = SaveManager.load();
+    const lvl = xpToLevel(save.rangerXp[id] ?? 0);
+    const weaponMult = 1 + (save.upgrades.weapon ?? 0) * 0.1;
+    return (1 + (lvl - 1) * 0.05) * weaponMult;
+  }
+
+  private getZordChargeMult(): number {
+    const save = SaveManager.load();
+    return 1 + (save.upgrades.zord ?? 0) * 0.12;
   }
 
   private switchRanger(id: RangerId) {
@@ -650,6 +710,7 @@ export class GameEngine {
     this.hp = Math.min(this.maxHp, this.rangerHpMap[id]);
     this.maxCooldowns.attack = spec.attackCooldown;
     this.spawnRangerRig(id, this.tier);
+    this.spawnAllies();
     this.sound.playSwitch();
     this.vfx.shockwave(this.playerPos, spec.emissiveColor, 5, 0.38, 0.28);
     this.vfx.pillar(this.playerPos, spec.emissiveColor, 1.4, 14, 0.4);
@@ -808,11 +869,12 @@ export class GameEngine {
       this.zordRig.dispose();
       this.zordRig = null;
     }
+    const save = SaveManager.load();
     this.megazordCharge = 0;
     this.zordCharge = 0;
     this.isZordActive = true;
     this.isMegazordActive = true;
-    this.zordTimeLeft = 28;
+    this.zordTimeLeft = 28 + (save.upgrades.zord ?? 0) * 4;
     this.combineTimer = 1.2;
     this.phase = 'combining';
 
@@ -820,6 +882,12 @@ export class GameEngine {
     this.megazordRig.root.position = this.playerPos.clone();
     this.megazordRig.root.rotation.y = this.playerYaw;
     this.rangerRig?.root.setEnabled(false);
+
+    // Sync AI ally Rangers into the Megazord combine beams!
+    this.allies.forEach((a) => {
+      this.vfx.beam(a.position.add(new Vector3(0, 1.5, 0)), this.playerPos.add(new Vector3(0, 8, 0)), RANGER_MAP[a.id].emissiveColor, 0.9, 0.95);
+      a.rig.root.setEnabled(false);
+    });
 
     this.sound.playMegazordCombine();
     this.vfx.megazordCombineBeams(this.playerPos);
@@ -1131,8 +1199,9 @@ export class GameEngine {
     this.comboTimer = 3.6;
     this.score += dmg * (1 + Math.min(4, Math.floor(this.combo / 5)));
     this.energy = Math.min(this.maxEnergy, this.energy + (crit ? 6 : 3.5));
-    this.zordCharge = Math.min(100, this.zordCharge + (e.kind === 'boss' ? 4.5 : 3.2));
-    this.megazordCharge = Math.min(100, this.megazordCharge + (e.kind === 'boss' ? 4.2 : 2.6));
+    const zMult = this.getZordChargeMult();
+    this.zordCharge = Math.min(100, this.zordCharge + (e.kind === 'boss' ? 4.5 : 3.2) * zMult);
+    this.megazordCharge = Math.min(100, this.megazordCharge + (e.kind === 'boss' ? 4.2 : 2.6) * zMult);
 
     this.sound.playHit(crit);
     this.vfx.sparkBurst(e.position.add(new Vector3(0, 1.5 * e.scale, 0)), crit ? '#fde047' : '#fb923c', crit ? 8 : 4);
@@ -1184,7 +1253,7 @@ export class GameEngine {
     this.sound.playVictory();
     const hpRatio = this.hp / this.maxHp;
     const stars = hpRatio > 0.65 ? 3 : hpRatio > 0.3 ? 2 : 1;
-    const { newlyUnlockedGold } = SaveManager.recordCompletion(
+    const { newlyUnlockedGold, coresEarned } = SaveManager.recordCompletion(
       this.levelSpec.level,
       stars,
       this.score,
@@ -1197,6 +1266,7 @@ export class GameEngine {
     }
     this.lastRewards = {
       xp: this.levelSpec.rewardXp,
+      cores: coresEarned,
       score: this.score,
       stars,
       unlockedGold: newlyUnlockedGold,
@@ -1204,7 +1274,7 @@ export class GameEngine {
     };
     this.showBanner(
       'MISSION COMPLETE!',
-      newlyUnlockedGold ? 'GOLD RANGER UNLOCKED!' : `+${this.levelSpec.rewardXp} XP Earned`,
+      newlyUnlockedGold ? 'GOLD RANGER UNLOCKED!' : `+${this.levelSpec.rewardXp} XP · +${coresEarned} Cores`,
       '#22c55e'
     );
     this.emitHud();
@@ -1394,6 +1464,7 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
+    this.updateAllies(dt);
     this.updateDrones(dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -1647,6 +1718,106 @@ export class GameEngine {
     }
   }
 
+  private updateAllies(dt: number) {
+    if (this.isMegazordActive) return;
+
+    const maxR = (this.env?.arenaRadius ?? 46) - 2.0;
+
+    this.allies.forEach((a, i) => {
+      const spec = RANGER_MAP[a.id];
+      a.attackCd = Math.max(0, a.attackCd - dt);
+      a.attackTimer = Math.max(0, a.attackTimer - dt);
+
+      // Pick nearest enemy (spread targets slightly between companions)
+      let target: EnemyEntity | null = null;
+      let bestDist = Infinity;
+      this.enemies.forEach((e, idx) => {
+        const d = Vector3.Distance(a.position, e.position) + (idx % 2 === i ? -2.2 : 0);
+        if (d < bestDist) {
+          bestDist = d;
+          target = e;
+        }
+      });
+
+      const homeOffset = new Vector3(i === 0 ? -4.2 : 4.2, 0, -2.5);
+      const followPos = this.playerPos.add(homeOffset);
+
+      if (target) {
+        const e = target as EnemyEntity;
+        const toEnemy = e.position.subtract(a.position);
+        toEnemy.y = 0;
+        const dist = toEnemy.length();
+        const engageRange = spec.isRanged ? 14 : 3.2;
+
+        if (dist > engageRange) {
+          const dir = dist > 0.01 ? toEnemy.scale(1 / dist) : new Vector3(0, 0, 1);
+          const speed = spec.baseSpeed * 0.9;
+          a.position.addInPlace(dir.scale(speed * dt));
+          a.yaw = Math.atan2(dir.x, dir.z);
+          a.moveSpeed = 0.9;
+        } else {
+          a.yaw = Math.atan2(toEnemy.x, toEnemy.z);
+          a.moveSpeed = 0;
+          if (a.attackCd <= 0) {
+            a.attackCd = spec.isRanged ? 1.1 : 0.95;
+            a.attackTimer = 0.3;
+            a.comboStep = (a.comboStep + 1) % 3;
+            const dmg = Math.round(spec.attackDamage * 0.55 * this.getRangerDamageMult(a.id));
+            if (spec.isRanged) {
+              const dir = toEnemy.normalize();
+              this.spawnProjectile(
+                a.position.add(new Vector3(0, 1.5, 0)).add(dir.scale(1.1)),
+                dir.scale(28),
+                true,
+                dmg,
+                spec.emissiveColor,
+                0.95
+              );
+            } else {
+              this.vfx.slashArc(a.position, a.yaw, spec.emissiveColor, 2.7, 0.2);
+              const idx = this.enemies.indexOf(e);
+              if (idx !== -1) this.applyDamageToEnemy(e, idx, dmg, false);
+            }
+          }
+        }
+      } else {
+        const toHome = followPos.subtract(a.position);
+        toHome.y = 0;
+        const dist = toHome.length();
+        if (dist > 1.8) {
+          const dir = toHome.scale(1 / dist);
+          a.position.addInPlace(dir.scale(spec.baseSpeed * 0.85 * dt));
+          a.yaw = Math.atan2(dir.x, dir.z);
+          a.moveSpeed = 0.75;
+        } else {
+          a.moveSpeed = 0;
+        }
+      }
+
+      // Clamp to arena
+      const dc = Math.hypot(a.position.x, a.position.z);
+      if (dc > maxR) {
+        a.position.x *= maxR / dc;
+        a.position.z *= maxR / dc;
+      }
+
+      a.rig.root.position.copyFrom(a.position);
+      a.rig.root.rotation.y = a.yaw;
+      a.rig.animate({
+        moveSpeed: a.moveSpeed,
+        sprinting: a.moveSpeed > 0.82,
+        grounded: true,
+        attackTimer: a.attackTimer,
+        attackDuration: 0.3,
+        comboStep: a.comboStep,
+        heavy: false,
+        morphTimer: 0,
+        hurtTimer: 0,
+        time: this.time + i * 1.4,
+      });
+    });
+  }
+
   private updateDrones(dt: number) {
     for (let i = this.drones.length - 1; i >= 0; i--) {
       const d = this.drones[i];
@@ -1838,6 +2009,13 @@ export class GameEngine {
           isBoss: e.kind === 'boss',
           isBrute: e.kind === 'brute',
         })),
+        allies: this.isMegazordActive
+          ? []
+          : this.allies.map((a) => ({
+              x: a.position.x,
+              z: a.position.z,
+              color: RANGER_MAP[a.id].emissiveColor,
+            })),
         beacons: (this.env?.beacons ?? []).map((b) => ({
           x: b.position.x,
           z: b.position.z,
@@ -1845,6 +2023,7 @@ export class GameEngine {
         })),
       },
       droneCount: this.drones.length,
+      allyCount: this.isMegazordActive ? 0 : this.allies.length,
       lastRewards: this.lastRewards,
     });
   }

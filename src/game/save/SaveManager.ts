@@ -1,4 +1,4 @@
-import type { RangerId, SaveData } from '../types';
+import { getUpgradeCost, UPGRADE_MAX_LEVEL, type RangerId, type SaveData, type UpgradeKey } from '../types';
 
 const STORAGE_KEY = 'power_rangers_rise_of_the_zords_save_v1';
 
@@ -15,6 +15,12 @@ const DEFAULT_SAVE: SaveData = {
     pink: 0,
     gold: 0,
   },
+  morphCores: 150,
+  upgrades: {
+    weapon: 0,
+    armor: 0,
+    zord: 0,
+  },
   totalScore: 0,
   muted: false,
 };
@@ -23,7 +29,14 @@ export class SaveManager {
   static load(): SaveData {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { ...DEFAULT_SAVE, rangerXp: { ...DEFAULT_SAVE.rangerXp }, completedLevels: {} };
+      if (!raw) {
+        return {
+          ...DEFAULT_SAVE,
+          rangerXp: { ...DEFAULT_SAVE.rangerXp },
+          upgrades: { ...DEFAULT_SAVE.upgrades },
+          completedLevels: {},
+        };
+      }
       const parsed = JSON.parse(raw) as Partial<SaveData>;
       return {
         ...DEFAULT_SAVE,
@@ -33,9 +46,19 @@ export class SaveManager {
           ...DEFAULT_SAVE.rangerXp,
           ...(parsed.rangerXp ?? {}),
         },
+        morphCores: typeof parsed.morphCores === 'number' ? parsed.morphCores : DEFAULT_SAVE.morphCores,
+        upgrades: {
+          ...DEFAULT_SAVE.upgrades,
+          ...(parsed.upgrades ?? {}),
+        },
       };
     } catch {
-      return { ...DEFAULT_SAVE, rangerXp: { ...DEFAULT_SAVE.rangerXp }, completedLevels: {} };
+      return {
+        ...DEFAULT_SAVE,
+        rangerXp: { ...DEFAULT_SAVE.rangerXp },
+        upgrades: { ...DEFAULT_SAVE.upgrades },
+        completedLevels: {},
+      };
     }
   }
 
@@ -54,7 +77,7 @@ export class SaveManager {
     xp: number,
     rangerId: RangerId,
     unlockGold: boolean
-  ): { data: SaveData; newlyUnlockedGold: boolean } {
+  ): { data: SaveData; newlyUnlockedGold: boolean; coresEarned: number } {
     const data = this.load();
     const prev = data.completedLevels[level];
     data.completedLevels[level] = {
@@ -65,13 +88,29 @@ export class SaveManager {
     data.totalScore += score;
     data.rangerXp[rangerId] = (data.rangerXp[rangerId] ?? 0) + xp;
 
+    const coresEarned = 80 + level * 25 + stars * 25;
+    data.morphCores += coresEarned;
+
     const newlyUnlockedGold = unlockGold && !data.goldUnlocked;
     if (unlockGold) {
       data.goldUnlocked = true;
     }
 
     this.save(data);
-    return { data, newlyUnlockedGold };
+    return { data, newlyUnlockedGold, coresEarned };
+  }
+
+  static purchaseUpgrade(key: UpgradeKey): { data: SaveData; ok: boolean } {
+    const data = this.load();
+    const current = data.upgrades[key] ?? 0;
+    if (current >= UPGRADE_MAX_LEVEL) return { data, ok: false };
+    const cost = getUpgradeCost(current);
+    if (data.morphCores < cost) return { data, ok: false };
+
+    data.morphCores -= cost;
+    data.upgrades[key] = current + 1;
+    this.save(data);
+    return { data, ok: true };
   }
 
   static reset(): SaveData {
@@ -79,6 +118,7 @@ export class SaveManager {
       ...DEFAULT_SAVE,
       completedLevels: {},
       rangerXp: { ...DEFAULT_SAVE.rangerXp },
+      upgrades: { ...DEFAULT_SAVE.upgrades },
     };
     this.save(fresh);
     return fresh;

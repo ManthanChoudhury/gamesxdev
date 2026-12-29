@@ -122,6 +122,7 @@ export function GameHud({
               </div>
               <div style={{ fontSize: '0.78rem', color: '#cbd5e1', letterSpacing: '0.1em' }}>
                 {modeSubtitle} · LV.{hud.rangerLevel}
+                {hud.allyCount > 0 ? ` · ${hud.allyCount} ALLIES` : ''}
                 {hud.droneCount > 0 ? ` · ${hud.droneCount} DRONES` : ''}
               </div>
             </div>
@@ -417,6 +418,10 @@ export function GameHud({
               <div>
                 <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>REWARD XP</div>
                 <div className="font-display" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#22c55e' }}>+{hud.lastRewards.xp}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>CORES</div>
+                <div className="font-display" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>+{hud.lastRewards.cores}</div>
               </div>
             </div>
             {hud.lastRewards.unlockedGold && (
