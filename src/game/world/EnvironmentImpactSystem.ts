@@ -19,7 +19,7 @@ export class EnvironmentImpactSystem {
 
   constructor(scene: Scene, accent: Color3, quality: 'high' | 'balanced' | 'performance') {
     this.root = new TransformNode('environment_impacts', scene);
-    this.maxMarks = quality === 'high' ? 32 : quality === 'balanced' ? 22 : 12;
+    this.maxMarks = quality === 'high' ? 18 : quality === 'balanced' ? 12 : 8;
 
     this.craterMaterial = new StandardMaterial('impact_crater_mat', scene);
     this.craterMaterial.diffuseColor = new Color3(0.035, 0.045, 0.06);
@@ -36,7 +36,6 @@ export class EnvironmentImpactSystem {
 
     this.debrisMaterial = new StandardMaterial('impact_debris_mat', scene);
     this.debrisMaterial.diffuseColor = new Color3(0.12, 0.14, 0.17);
-    this.debrisMaterial.roughness = 0.92;
   }
 
   public impact(position: Vector3, radius = 2.4, intensity = 1): void {
