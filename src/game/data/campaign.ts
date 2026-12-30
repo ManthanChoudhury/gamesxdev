@@ -1,4 +1,4 @@
-import type { LevelSpec, WorldId, WorldSpec } from '../types';
+import type { LevelSpec, LevelWave, WorldId, WorldSpec } from '../types';
 
 export const WORLDS: WorldSpec[] = [
   {
@@ -7,7 +7,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Earth: Neo City',
     subtitle: 'World 1 · Levels 1–5',
     levels: [1, 5],
-    description: 'Defend the neon metropolis from the Shadow Legion vanguard and repel their first giant warlord.',
+    description: 'Master Red Ranger blade combat against Shadow Legion scouts and repel giant Warlord Krax.',
     palette: {
       skyTop: '#071326',
       skyBottom: '#1c3d6e',
@@ -29,7 +29,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Desert Planet',
     subtitle: 'World 2 · Levels 6–10',
     levels: [6, 10],
-    description: 'Battle through ancient sandstone ruins swept by alien solar storms to claim the Desert Zord.',
+    description: 'Push through Obsidian Brutes, Void Blasters, and Sky Reaver Drones across solar dunes.',
     palette: {
       skyTop: '#3b1e0f',
       skyBottom: '#d97706',
@@ -51,7 +51,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Frozen Kingdom',
     subtitle: 'World 3 · Levels 11–15',
     levels: [11, 15],
-    description: 'Overcome glacial ice beasts and unlock the Super Transformation matrix across crystal tundras.',
+    description: 'Flank Aegis Shield Guardians and counter rapid Shadow Assassins on glacial tundras.',
     palette: {
       skyTop: '#091e3a',
       skyBottom: '#3b82f6',
@@ -73,7 +73,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Shadow Fortress',
     subtitle: 'World 4 · Levels 16–20',
     levels: [16, 20],
-    description: 'Storm the obsidian citadel defended by elite Shadow Lieutenants and fortified Zord reactors.',
+    description: 'Break through Legion Commanders, Crimson Berserkers, Plasma Adepts, and Dread Champions.',
     palette: {
       skyTop: '#16090b',
       skyBottom: '#4c1118',
@@ -95,7 +95,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Galactic Empire',
     subtitle: 'World 5 · Levels 21–25',
     levels: [21, 25],
-    description: 'Deploy Megazord strikes across orbital star-decks orbiting the Shadow Legion mothership.',
+    description: 'Endure combined-arms orbital squads and deploy the Tyranno Rex Zord against Armada Titan.',
     palette: {
       skyTop: '#040814',
       skyBottom: '#0f2942',
@@ -117,7 +117,7 @@ export const WORLDS: WorldSpec[] = [
     name: 'Final War',
     subtitle: 'World 6 · Levels 26–30',
     levels: [26, 30],
-    description: 'The ultimate showdown against the Shadow Emperor at the core of the galactic rift.',
+    description: 'The ultimate Red Ranger gauntlet ending with Shadow Emperor Zyrex at the galactic rift.',
     palette: {
       skyTop: '#180507',
       skyBottom: '#7f1d1d',
@@ -143,37 +143,37 @@ export const WORLD_MAP: Record<WorldId, WorldSpec> = WORLDS.reduce(
   {} as Record<WorldId, WorldSpec>
 );
 
-const LEVEL_TITLES: Record<number, { title: string; objective: string }> = {
-  1: { title: 'Skyline Breach', objective: 'Secure Neo City Plaza & defeat the Shadow Vanguard' },
-  2: { title: 'Relay Overcharge', objective: 'Activate energy beacons & repel incoming troopers' },
-  3: { title: 'Iron Convoy', objective: 'Break through Obsidian Brutes & Void Blasters' },
-  4: { title: 'Command Core', objective: 'Hold the central nexus against elite squads' },
-  5: { title: 'Rise of the Zords', objective: 'Summon your Zord & defeat Giant Warlord KRAX!' },
-  6: { title: 'Dune Outpost', objective: 'Clear Shadow raiders from the solar ridge' },
-  7: { title: 'Sunken Obelisk', objective: 'Sync desert energy beacons under fire' },
-  8: { title: 'Sandstorm Ambush', objective: 'Survive heavy assault squads' },
-  9: { title: 'Scorpion Trench', objective: 'Eliminate armored brutes guarding the gate' },
-  10: { title: 'Colossus of Dunes', objective: 'Combine the Megazord vs. Dune Titan' },
-  11: { title: 'Glacier Landing', objective: 'Establish perimeter on the frozen shelf' },
-  12: { title: 'Aurora Spires', objective: 'Restore crystal relay beacons' },
-  13: { title: 'Frostbite Swarm', objective: 'Repel rapid strike squads' },
-  14: { title: 'Sub-Zero Vault', objective: 'Crack the Shadow ice barricade' },
-  15: { title: 'Cryo Leviathan', objective: 'Destroy the Giant Frost Monarch' },
-  16: { title: 'Obsidian Approach', objective: 'Breach the outer fortress gate' },
-  17: { title: 'Reactor Ring', objective: 'Sabotage power relays across the deck' },
-  18: { title: 'Guard Captain', objective: 'Defeat the fortress elite garrison' },
-  19: { title: 'Blood Foundry', objective: 'Survive relentless brute waves' },
-  20: { title: 'Warden Dreadnought', objective: 'Topple the Siege Mech Boss' },
-  21: { title: 'Orbital Drop', objective: 'Secure the forward star-deck' },
-  22: { title: 'Starlight Conduit', objective: 'Charge orbital jump beacons' },
-  23: { title: 'Void Squadron', objective: 'Defeat ranged legion marksmen' },
-  24: { title: 'Bridge Assault', objective: 'Break the final command bulkhead' },
-  25: { title: 'Armada Titan', objective: 'Megazord clash in orbit' },
-  26: { title: 'Rift Threshold', objective: 'Advance into the dark core' },
-  27: { title: 'Shattered Horizon', objective: 'Power all Omega beacons' },
-  28: { title: 'Legion Royal Guard', objective: 'Outlast the Emperor’s chosen elites' },
-  29: { title: 'Eve of Destiny', objective: 'Clear the path to the throne' },
-  30: { title: 'Emperor of Shadow', objective: 'Final Megazord Battle for the Universe' },
+const LEVEL_META: Record<number, { title: string; objective: string; focusTag: string }> = {
+  1: { title: 'Skyline Breach', objective: 'Master sword combos, dodge dash & clear the Shadow Vanguard', focusTag: 'TUTORIAL' },
+  2: { title: 'Relay Overcharge', objective: 'Activate energy beacons under trooper & blaster fire', focusTag: 'BEACONS' },
+  3: { title: 'Iron Convoy', objective: 'Shatter Obsidian Brutes with heavy attacks & sprint slashes', focusTag: 'HEAVY' },
+  4: { title: 'Command Core', objective: 'Hold the nexus against coordinated mixed vanguard squads', focusTag: 'SQUAD AI' },
+  5: { title: 'Rise of the Zords', objective: 'Summon the Tyranno Zord & topple Giant Warlord KRAX!', focusTag: 'BOSS' },
+  6: { title: 'Dune Outpost', objective: 'Intercept ranged Void Blasters & Sky Reaver Drones', focusTag: 'RANGED' },
+  7: { title: 'Sunken Obelisk', objective: 'Sync desert beacons while dodging aerial fire', focusTag: 'FLYERS' },
+  8: { title: 'Sandstorm Ambush', objective: 'Crush heavy Brute flanks across open dunes', focusTag: 'HEAVY' },
+  9: { title: 'Scorpion Trench', objective: 'Defeat the desert Dread Champion & escort squad', focusTag: 'MINI-BOSS' },
+  10: { title: 'Colossus of Dunes', objective: 'Battle Solar Scorpionus in a 3-phase giant clash!', focusTag: 'BOSS' },
+  11: { title: 'Glacier Landing', objective: 'Flank Aegis Shield Guardians or break guards with Heavy/Q', focusTag: 'SHIELDS' },
+  12: { title: 'Aurora Spires', objective: 'Restore crystal relays amidst Shadow Assassin ambushes', focusTag: 'ASSASSINS' },
+  13: { title: 'Frostbite Swarm', objective: 'Survive fast assassin-flanker + shield phalanx squads', focusTag: 'MIXED' },
+  14: { title: 'Sub-Zero Vault', objective: 'Shatter the Glacial Champion & guarded barricade', focusTag: 'MINI-BOSS' },
+  15: { title: 'Cryo Leviathan', objective: 'Defeat the 3-phase Frost Monarch with Red Zord power', focusTag: 'BOSS' },
+  16: { title: 'Obsidian Approach', objective: 'Cut down Crimson Berserkers before they enrage', focusTag: 'BERSERKERS' },
+  17: { title: 'Reactor Ring', objective: 'Sabotage relays guarded by Plasma Adepts & Aegis units', focusTag: 'CASTERS' },
+  18: { title: 'Guard Captain', objective: 'Eliminate the Legion Commander buffing the garrison', focusTag: 'COMMANDER' },
+  19: { title: 'Blood Foundry', objective: 'Topple dual elite squads & the Foundry Champion', focusTag: 'MINI-BOSS' },
+  20: { title: 'Warden Dreadnought', objective: 'Break the armored Siege Warden across 3 phases', focusTag: 'BOSS' },
+  21: { title: 'Orbital Drop', objective: 'Clear combined flyers, adepts & frontline shields', focusTag: 'COMBINED' },
+  22: { title: 'Starlight Conduit', objective: 'Charge orbital jump beacons under relentless fire', focusTag: 'BEACONS' },
+  23: { title: 'Void Squadron', objective: 'Defeat dual Commanders and their ranged air support', focusTag: 'ELITES' },
+  24: { title: 'Bridge Assault', objective: 'Defeat the Armada Champion before entering orbit core', focusTag: 'MINI-BOSS' },
+  25: { title: 'Armada Titan', objective: 'Megazord-scale orbital duel vs. Armada Titan!', focusTag: 'BOSS' },
+  26: { title: 'Rift Threshold', objective: 'Hold the breach against Berserkers & Assassins', focusTag: 'GAUNTLET' },
+  27: { title: 'Shattered Horizon', objective: 'Power Omega beacons while dodging plasma barrages', focusTag: 'BEACONS' },
+  28: { title: 'Legion Royal Guard', objective: 'Outlast Commanders, Shields & enraged Berserkers', focusTag: 'ELITES' },
+  29: { title: 'Eve of Destiny', objective: 'Vanquish the Rift Champion guarding the throne', focusTag: 'MINI-BOSS' },
+  30: { title: 'Emperor of Shadow', objective: 'Final 3-phase battle vs. Shadow Emperor Zyrex!', focusTag: 'FINAL BOSS' },
 };
 
 const BOSS_NAMES: Record<WorldId, string> = {
@@ -185,71 +185,218 @@ const BOSS_NAMES: Record<WorldId, string> = {
   final: 'SHADOW EMPEROR ZYREX',
 };
 
+const MINIBOSS_NAMES: Record<WorldId, string> = {
+  earth: 'VANGUARD REX',
+  desert: 'SANDSTORM WARDEN',
+  frozen: 'GLACIAL CHAMPION',
+  fortress: 'FOUNDRY EXECUTIONER',
+  galactic: 'ARMADA SENTINEL',
+  final: 'RIFT HARBINGER',
+};
+
 export const CAMPAIGN_LEVELS: LevelSpec[] = Array.from({ length: 30 }, (_, idx) => {
   const level = idx + 1;
   const world = WORLDS.find((w) => level >= w.levels[0] && level <= w.levels[1])!;
   const localIdx = level - world.levels[0]; // 0..4
   const isBoss = localIdx === 4;
+  const isMiniBoss = localIdx === 3 && level >= 9;
+  const isFinal = level === 30;
   const scaleFactor = 1 + (level - 1) * 0.14;
-  const meta = LEVEL_TITLES[level];
+  const meta = LEVEL_META[level];
 
-  const waves = isBoss
-    ? [
-        {
-          troopers: 3 + Math.floor(level * 0.25),
-          blasters: 2 + Math.floor(level * 0.15),
-          brutes: 1,
-          beaconCount: 2,
-        },
-        {
-          troopers: 2 + Math.floor(level * 0.15),
-          blasters: 1,
-          brutes: 0,
-          bossName: BOSS_NAMES[world.id],
-          bossHp: Math.round(900 * scaleFactor),
-          bossScale: 2.35,
-          isGiantBoss: true,
-        },
-      ]
-    : [
-        {
-          troopers: 3 + localIdx + Math.floor(level * 0.2),
-          blasters: localIdx >= 1 ? 1 + Math.floor(localIdx / 2) : 0,
-          brutes: localIdx >= 2 ? 1 : 0,
-          beaconCount: localIdx === 1 ? 3 : level === 1 ? 2 : 0,
-        },
-        {
-          troopers: 4 + localIdx + Math.floor(level * 0.2),
-          blasters: 1 + Math.floor(level * 0.12),
-          brutes: localIdx >= 1 ? 1 + Math.floor(level * 0.08) : 0,
-        },
-        ...(localIdx >= 2
-          ? [
-              {
-                troopers: 3 + Math.floor(level * 0.18),
-                blasters: 2,
-                brutes: 2,
-                bossName: `${world.id.toUpperCase()} CHAMPION`,
-                bossHp: Math.round(420 * scaleFactor),
-                bossScale: 1.5,
-                isGiantBoss: false,
-              },
-            ]
-          : []),
-      ];
+  const waves: LevelWave[] = [];
+
+  if (isBoss) {
+    waves.push({
+      troopers: Math.max(2, 4 - Math.floor(level / 12)),
+      blasters: level >= 6 ? 2 : 1,
+      brutes: 1,
+      shields: level >= 11 ? 1 : 0,
+      assassins: level >= 11 ? 1 : 0,
+      flyers: level >= 6 ? 1 : 0,
+      berserkers: level >= 16 ? 1 : 0,
+      specialists: level >= 16 ? 1 : 0,
+      commanders: level >= 21 ? 1 : 0,
+      beaconCount: 2,
+    });
+    waves.push({
+      troopers: level >= 26 ? 2 : 1,
+      blasters: level >= 15 ? 1 : 0,
+      brutes: 0,
+      flyers: level >= 20 ? 1 : 0,
+      bossKind: isFinal ? 'finalboss' : 'boss',
+      bossName: BOSS_NAMES[world.id],
+      bossHp: Math.round((isFinal ? 1350 : 920) * scaleFactor),
+      bossScale: isFinal ? 2.7 : 2.38,
+      isGiantBoss: true,
+    });
+  } else if (level <= 5) {
+    // Band 1: Basic combat, groups, tutorial
+    waves.push({
+      troopers: 3 + localIdx,
+      blasters: localIdx >= 1 ? 1 : 0,
+      brutes: localIdx >= 2 ? 1 : 0,
+      beaconCount: localIdx === 1 ? 3 : level === 1 ? 2 : 0,
+    });
+    waves.push({
+      troopers: 3 + localIdx,
+      blasters: localIdx >= 1 ? 2 : 1,
+      brutes: localIdx >= 2 ? 1 : 0,
+      assassins: localIdx === 3 ? 1 : 0,
+    });
+  } else if (level <= 10) {
+    // Band 2: Heavy enemies, ranged & flyers
+    waves.push({
+      troopers: 2,
+      blasters: 2,
+      brutes: 1,
+      flyers: localIdx >= 1 ? 2 : 1,
+      beaconCount: localIdx === 1 ? 3 : 0,
+    });
+    waves.push({
+      troopers: 2,
+      blasters: 2,
+      brutes: 2,
+      flyers: 1,
+      ...(isMiniBoss
+        ? {
+            bossKind: 'miniboss' as const,
+            bossName: MINIBOSS_NAMES[world.id],
+            bossHp: Math.round(460 * scaleFactor),
+            bossScale: 1.65,
+          }
+        : {}),
+    });
+  } else if (level <= 15) {
+    // Band 3: Assassins, Shield Guardians & mixed squads
+    waves.push({
+      troopers: 2,
+      blasters: 1,
+      brutes: 0,
+      shields: 2,
+      assassins: 2,
+      beaconCount: localIdx === 1 ? 3 : 0,
+    });
+    waves.push({
+      troopers: 1,
+      blasters: 1,
+      brutes: 1,
+      shields: 2,
+      assassins: 2,
+      flyers: 1,
+      ...(isMiniBoss
+        ? {
+            bossKind: 'miniboss' as const,
+            bossName: MINIBOSS_NAMES[world.id],
+            bossHp: Math.round(490 * scaleFactor),
+            bossScale: 1.68,
+          }
+        : {}),
+    });
+  } else if (level <= 20) {
+    // Band 4: Berserkers, Specialists, Commanders & Mini-Bosses
+    waves.push({
+      troopers: 1,
+      blasters: 1,
+      brutes: 1,
+      berserkers: 2,
+      specialists: 1,
+      commanders: localIdx >= 2 ? 1 : 0,
+      beaconCount: localIdx === 1 ? 3 : 0,
+    });
+    waves.push({
+      troopers: 0,
+      blasters: 1,
+      brutes: 1,
+      shields: 1,
+      berserkers: 2,
+      specialists: 1,
+      commanders: 1,
+      ...(isMiniBoss
+        ? {
+            bossKind: 'miniboss' as const,
+            bossName: MINIBOSS_NAMES[world.id],
+            bossHp: Math.round(520 * scaleFactor),
+            bossScale: 1.72,
+          }
+        : {}),
+    });
+  } else if (level <= 25) {
+    // Band 5: Large combined encounters & orbital bosses
+    waves.push({
+      troopers: 1,
+      blasters: 1,
+      brutes: 1,
+      shields: 1,
+      assassins: 2,
+      flyers: 2,
+      specialists: 1,
+      beaconCount: localIdx === 1 ? 3 : 0,
+    });
+    waves.push({
+      troopers: 0,
+      blasters: 1,
+      brutes: 1,
+      shields: 2,
+      berserkers: 2,
+      flyers: 1,
+      commanders: 1,
+      ...(isMiniBoss
+        ? {
+            bossKind: 'miniboss' as const,
+            bossName: MINIBOSS_NAMES[world.id],
+            bossHp: Math.round(540 * scaleFactor),
+            bossScale: 1.75,
+          }
+        : {}),
+    });
+  } else {
+    // Band 6: Final War elite gauntlets
+    waves.push({
+      troopers: 0,
+      blasters: 1,
+      brutes: 1,
+      shields: 2,
+      assassins: 2,
+      berserkers: 2,
+      specialists: 1,
+      commanders: 1,
+      beaconCount: localIdx === 1 ? 3 : 0,
+    });
+    waves.push({
+      troopers: 0,
+      blasters: 1,
+      brutes: 2,
+      shields: 1,
+      assassins: 2,
+      flyers: 2,
+      berserkers: 2,
+      specialists: 1,
+      commanders: 1,
+      ...(isMiniBoss
+        ? {
+            bossKind: 'miniboss' as const,
+            bossName: MINIBOSS_NAMES[world.id],
+            bossHp: Math.round(580 * scaleFactor),
+            bossScale: 1.78,
+          }
+        : {}),
+    });
+  }
 
   return {
     level,
     worldId: world.id,
     title: meta.title,
     objective: meta.objective,
+    focusTag: meta.focusTag,
     isTutorial: level === 1,
     isBossLevel: isBoss,
+    isMiniBossLevel: isMiniBoss,
     isMegazordLevel: isBoss,
-    unlocksGold: level === 5,
     waves,
-    rewardXp: Math.round(120 * scaleFactor),
-    recommendedPower: Math.round(70 + level * 12),
+    rewardXp: Math.round(130 * scaleFactor),
+    recommendedPower: Math.round(70 + level * 14),
   };
 });
 
