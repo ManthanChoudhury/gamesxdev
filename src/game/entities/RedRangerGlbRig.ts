@@ -12,7 +12,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Skeleton } from '@babylonjs/core/Bones/skeleton';
-import type { TransformationTier } from '../types';
+import { ARMOR_TRIMS, type ArmorTrimId, type TransformationTier } from '../types';
 import { applyCelOutline, type GraphicsQuality } from '../vfx/AnimeStyle';
 import type { RangerAnimState } from './RangerMesh';
 import {
@@ -383,6 +383,28 @@ export class RedRangerGlbRig {
     this.weaponSocket.computeWorldMatrix(true);
     out.copyFrom(this.weaponSocket.getAbsolutePosition());
     return true;
+  }
+
+  /** Applies cosmetic armor trim accent to core, visor, sword energy trail, and aura ring. */
+  public setArmorTrim(trim: ArmorTrimId) {
+    const spec = ARMOR_TRIMS[trim];
+    const emissive = Color3.FromHexString(spec.emissive);
+    const accent = Color3.FromHexString(spec.accent);
+    for (let i = 0; i < this.coreBaseEmissive.length; i++) {
+      this.coreBaseEmissive[i].copyFrom(emissive).scaleInPlace(1.4);
+    }
+    for (let i = 0; i < this.visorBaseEmissive.length; i++) {
+      this.visorBaseEmissive[i].copyFrom(accent).scaleInPlace(0.9);
+    }
+    this.setEmissiveSurge(1.0 + this.currentTier * 0.25, 1.0 + this.currentTier * 0.2);
+    if (this.swordGlowMat) {
+      this.swordGlowMat.diffuseColor.copyFrom(accent);
+      this.swordGlowMat.emissiveColor.copyFrom(emissive).scaleInPlace(2.4);
+    }
+    if (this.auraRing.material instanceof StandardMaterial) {
+      this.auraRing.material.diffuseColor.copyFrom(accent);
+      this.auraRing.material.emissiveColor.copyFrom(emissive).scaleInPlace(2.2);
+    }
   }
 
   /** Sets emissive surge multiplier on chest core & visor materials without allocating. */
