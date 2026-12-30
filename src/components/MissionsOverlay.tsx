@@ -23,21 +23,31 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
               <ArrowLeft size={16} /> Back
             </button>
             <div>
-              <div className="eyebrow">30-Level Galactic Campaign</div>
+              <div className="eyebrow">30-Level Red Ranger Campaign</div>
               <h2 className="font-display" style={{ fontSize: '1.55rem', fontWeight: 900, letterSpacing: '0.08em' }}>
                 WORLD &amp; MISSION SELECT
               </h2>
             </div>
           </div>
 
-          <button
-            id="btn-quick-boss"
-            className="btn-primary"
-            onClick={() => onStartLevel(5)}
-            style={{ background: 'linear-gradient(135deg, #d97706, #b45309)' }}
-          >
-            <Crown size={16} /> Play Giant Boss · Lv.5
-          </button>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              id="btn-quick-boss"
+              className="btn-primary"
+              onClick={() => onStartLevel(5)}
+              style={{ background: 'linear-gradient(135deg, #d97706, #b45309)' }}
+            >
+              <Crown size={15} /> Boss · Lv.5
+            </button>
+            <button
+              id="btn-quick-final"
+              className="btn-secondary"
+              onClick={() => onStartLevel(30)}
+              style={{ borderColor: 'rgba(250,204,21,0.55)', color: '#fde047' }}
+            >
+              <Zap size={15} /> Final Boss · Lv.30
+            </button>
+          </div>
         </div>
 
         <div className="world-tabs">
@@ -73,28 +83,32 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
             return (
               <div
                 key={lvl.level}
-                className={`level-card ${lvl.isBossLevel ? 'boss' : ''} ${!unlocked ? 'locked' : ''}`}
+                className={`level-card ${lvl.isBossLevel || lvl.isMiniBossLevel ? 'boss' : ''} ${!unlocked ? 'locked' : ''}`}
               >
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span className="font-display" style={{ fontSize: '0.75rem', letterSpacing: '0.16em', color: lvl.isBossLevel ? '#fbbf24' : world.palette.accent }}>
                       LEVEL {lvl.level}
                     </span>
-                    {lvl.isBossLevel && <Zap size={15} color="#fbbf24" />}
-                    {!unlocked && <Lock size={14} color="#94a3b8" />}
+                    <span
+                      className="font-display"
+                      style={{
+                        fontSize: '0.62rem',
+                        letterSpacing: '0.12em',
+                        color: lvl.isBossLevel ? '#fde047' : lvl.isMiniBossLevel ? '#38bdf8' : '#94a3b8',
+                      }}
+                    >
+                      {lvl.focusTag}
+                    </span>
                   </div>
 
-                  <div className="font-display" style={{ fontSize: '1.04rem', fontWeight: 800, marginTop: '0.4rem' }}>
-                    {lvl.title}
+                  <div className="font-display" style={{ fontSize: '1.04rem', fontWeight: 800, marginTop: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>{lvl.title}</span>
+                    {!unlocked && <Lock size={13} color="#94a3b8" />}
                   </div>
-                  <p style={{ fontSize: '0.92rem', color: '#cbd5e1', marginTop: '0.35rem', lineHeight: 1.35 }}>
+                  <p style={{ fontSize: '0.9rem', color: '#cbd5e1', marginTop: '0.35rem', lineHeight: 1.35 }}>
                     {lvl.objective}
                   </p>
-                  {lvl.unlocksGold && (
-                    <div className="font-display" style={{ fontSize: '0.68rem', color: '#fbbf24', marginTop: '0.5rem', letterSpacing: '0.12em' }}>
-                      REWARD: GOLD RANGER
-                    </div>
-                  )}
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>

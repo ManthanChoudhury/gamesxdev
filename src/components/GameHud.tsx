@@ -1,11 +1,10 @@
 import { Pause, Play, RotateCcw, Star, Volume2, VolumeX, Home, ArrowRight } from 'lucide-react';
-import { RANGER_MAP, RANGERS } from '../game/data/rangers';
-import { TRANSFORMATION_NAMES, type HudSnapshot, type RangerId } from '../game/types';
+import { RED_RANGER } from '../game/data/rangers';
+import { ARMOR_TRIMS, TRANSFORMATION_NAMES, type HudSnapshot } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
   onAction: (action: 'attack' | 'heavy' | 'special' | 'ultimate' | 'transform' | 'zord' | 'megazord' | 'dash') => void;
-  onSwitchRanger: (id: RangerId) => void;
   onSetQuality: (q: 'high' | 'balanced' | 'performance') => void;
   onPause: () => void;
   onResume: () => void;
@@ -18,7 +17,6 @@ interface GameHudProps {
 export function GameHud({
   hud,
   onAction,
-  onSwitchRanger,
   onSetQuality,
   onPause,
   onResume,
@@ -27,19 +25,18 @@ export function GameHud({
   onExitToMenu,
   onToggleMute,
 }: GameHudProps) {
-  const ranger = RANGER_MAP[hud.activeRangerId];
+  const trim = ARMOR_TRIMS[hud.armorTrim];
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const enPct = Math.max(0, Math.min(100, (hud.energy / Math.max(1, hud.maxEnergy)) * 100));
   const minutes = Math.floor(hud.elapsed / 60);
   const seconds = Math.floor(hud.elapsed % 60).toString().padStart(2, '0');
 
   const modeSubtitle = hud.isMegazordActive
-    ? '5 ZORDS SYNCED'
+    ? 'MEGAZORD OVERDRIVE'
     : hud.isZordActive
-      ? 'ZORD PILOT MODE'
+      ? 'TYRANNO ZORD PILOT'
       : `${TRANSFORMATION_NAMES[hud.tier]} MODE`;
 
-  // Radar math (normalized to arenaRadius inside 104px circle)
   const radarSize = 112;
   const radarHalf = radarSize / 2;
   const radarScale = (radarHalf - 10) / Math.max(1, hud.radar.arenaRadius);
@@ -51,14 +48,11 @@ export function GameHud({
 
   return (
     <div className="hud-shell">
-      {/* Anime Impact Frame Flash & Radial Speed Lines */}
       {hud.impactFlash && <div className="anime-impact-flash" />}
       {hud.speedLines && <div className="anime-speed-lines" />}
 
-      {/* Subtle reticle */}
       {hud.phase === 'playing' && !hud.lockTarget && <div className="reticle" />}
 
-      {/* Target Lock-On Reticle */}
       {hud.phase === 'playing' && hud.lockTarget && (
         <div
           className="lock-reticle"
@@ -81,7 +75,15 @@ export function GameHud({
               className="enemy-hp-fill"
               style={{
                 width: `${(eb.hp / Math.max(1, eb.maxHp)) * 100}%`,
-                background: eb.staggered ? '#38bdf8' : eb.isBrute ? '#f59e0b' : '#ef4444',
+                background: eb.staggered
+                  ? '#38bdf8'
+                  : eb.enraged
+                    ? '#fb7185'
+                    : eb.hasShield
+                      ? '#0ea5e9'
+                      : eb.isBrute
+                        ? '#f59e0b'
+                        : '#ef4444',
               }}
             />
             <div className="enemy-poise-track">
@@ -90,7 +92,6 @@ export function GameHud({
           </div>
         ))}
 
-      {/* Floating 3D-projected damage numbers */}
       {hud.floatingTexts.map((ft) => (
         <div
           key={ft.id}
@@ -106,7 +107,6 @@ export function GameHud({
         </div>
       ))}
 
-      {/* Cinematic Banner Alert */}
       {hud.banner && hud.phase !== 'victory' && hud.phase !== 'defeat' && (
         <div key={hud.banner.id} className="banner-toast">
           <div className="font-display" style={{ fontSize: '1.25rem', fontWeight: 900, letterSpacing: '0.16em', color: hud.banner.accent }}>
@@ -122,17 +122,14 @@ export function GameHud({
 
       {/* Top HUD Row */}
       <div className="hud-top">
-        {/* Top-Left: Active Ranger Status */}
         <div className="hud-player">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div className="font-display" style={{ fontSize: '0.88rem', fontWeight: 800, color: ranger.emissiveColor }}>
-                {hud.isMegazordActive ? 'MEGAZORD' : hud.isZordActive ? ranger.zord.name.toUpperCase() : ranger.name.toUpperCase()}
+              <div className="font-display" style={{ fontSize: '0.88rem', fontWeight: 800, color: trim.accent }}>
+                {hud.isMegazordActive ? 'MEGAZORD' : hud.isZordActive ? RED_RANGER.zord.name.toUpperCase() : RED_RANGER.name.toUpperCase()}
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#cbd5e1', letterSpacing: '0.1em' }}>
+              <div style={{ fontSize: '0.76rem', color: '#cbd5e1', letterSpacing: '0.1em' }}>
                 {modeSubtitle} · LV.{hud.rangerLevel}
-                {hud.allyCount > 0 ? ` · ${hud.allyCount} ALLIES` : ''}
-                {hud.droneCount > 0 ? ` · ${hud.droneCount} DRONES` : ''}
               </div>
             </div>
             <div className="font-display" style={{ fontSize: '0.85rem', fontWeight: 700 }}>
@@ -145,14 +142,14 @@ export function GameHud({
               className="bar-fill"
               style={{
                 width: `${hpPct}%`,
-                background: hpPct < 30 ? '#ef4444' : ranger.emissiveColor,
+                background: hpPct < 30 ? '#ef4444' : trim.accent,
               }}
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#94a3b8' }}>
-            <span>MORPH ENERGY</span>
-            <span>{hud.energy}%</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: '#94a3b8' }}>
+            <span>IGNIS ENERGY</span>
+            <span>{Math.floor(hud.energy)}/{hud.maxEnergy}</span>
           </div>
           <div className="bar-track" style={{ height: '6px' }}>
             <div className="bar-fill" style={{ width: `${enPct}%`, background: '#38bdf8' }} />
@@ -173,34 +170,16 @@ export function GameHud({
             </>
           )}
 
-          {/* Squad quick-switch strip */}
-          <div className="hud-ranger-row interactive">
-            {RANGERS.filter((r) => r.id !== 'gold' || hud.goldUnlocked).map((r) => {
-              const hpR = Math.max(0, hud.rangerHpMap[r.id] / r.baseHp);
-              const isActive = r.id === hud.activeRangerId;
-              return (
-                <button
-                  key={r.id}
-                  className={`hud-mini-slot ${isActive ? 'active' : ''}`}
-                  onClick={() => onSwitchRanger(r.id)}
-                  title={`${r.name} [${r.slot}]`}
-                >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: `${Math.min(100, hpR * 100)}%`,
-                      background: r.primaryColor,
-                      opacity: 0.65,
-                    }}
-                  />
-                  <span style={{ position: 'relative', zIndex: 1 }}>{r.slot}</span>
-                </button>
-              );
-            })}
-          </div>
+          {hud.chargePct > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: hud.chargePct >= 100 ? '#fde047' : '#f97316', letterSpacing: '0.12em' }} className="font-display">
+                {hud.chargePct >= 100 ? 'CHARGED SLASH READY!' : 'CHARGING BLADE...'}
+              </div>
+              <div className="bar-track" style={{ height: '5px' }}>
+                <div className="bar-fill" style={{ width: `${hud.chargePct}%`, background: hud.chargePct >= 100 ? '#fde047' : '#f97316' }} />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Top-Center: Objective & Boss Bar */}
@@ -222,8 +201,9 @@ export function GameHud({
           {hud.boss && (
             <div className="boss-bar">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                <span className="font-display" style={{ fontSize: '0.82rem', fontWeight: 800, color: '#fbbf24', letterSpacing: '0.12em' }}>
-                  {hud.boss.name} {hud.boss.phase > 1 ? '· ENRAGED' : ''}
+                <span className="font-display" style={{ fontSize: '0.82rem', fontWeight: 800, color: hud.boss.vulnerable ? '#38bdf8' : '#fbbf24', letterSpacing: '0.12em' }}>
+                  {hud.boss.name} · P{hud.boss.phase}
+                  {hud.boss.vulnerable ? ' · VULNERABLE!' : hud.boss.phase >= 2 ? ' · ENRAGED' : ''}
                 </span>
                 <span className="font-display" style={{ fontSize: '0.75rem', color: '#f8fafc' }}>
                   {hud.boss.hp} / {hud.boss.maxHp}
@@ -234,7 +214,7 @@ export function GameHud({
                   className="bar-fill"
                   style={{
                     width: `${(hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100}%`,
-                    background: hud.boss.staggered
+                    background: hud.boss.staggered || hud.boss.vulnerable
                       ? 'linear-gradient(90deg, #0ea5e9, #38bdf8)'
                       : 'linear-gradient(90deg, #dc2626, #f59e0b)',
                   }}
@@ -277,8 +257,13 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Bottom HUD Row: Interact Prompt + Tactical Hotbar */}
+      {/* Bottom HUD Row */}
       <div className="hud-bottom">
+        {hud.finisherReady && hud.phase === 'playing' && (
+          <div className="panel font-display" style={{ padding: '0.38rem 0.95rem', fontSize: '0.76rem', letterSpacing: '0.14em', color: '#fde047', borderColor: 'rgba(253,224,71,0.55)' }}>
+            [LMB / RMB] FINISHER READY!
+          </div>
+        )}
         {hud.nearbyInteract && (
           <div className="panel font-display" style={{ padding: '0.45rem 1rem', fontSize: '0.78rem', letterSpacing: '0.12em', color: '#fbbf24' }}>
             {hud.nearbyInteract}
@@ -289,7 +274,7 @@ export function GameHud({
           <button className="ability-btn" onClick={() => onAction('attack')}>
             <span className="keycap" style={{ margin: 0 }}>LMB</span>
             <span className="font-display" style={{ fontSize: '0.68rem' }}>
-              {hud.isMegazordActive ? 'SWORD' : hud.isZordActive ? 'CANNON' : 'ATTACK'}
+              {hud.isMegazordActive ? 'SWORD' : hud.isZordActive ? 'CANNON' : 'COMBO'}
             </span>
           </button>
 
@@ -308,7 +293,7 @@ export function GameHud({
           <button className="ability-btn" onClick={() => onAction('special')}>
             <div className="ability-cd" style={{ height: `${(hud.cooldowns.special / hud.maxCooldowns.special) * 100}%` }} />
             <span className="keycap" style={{ margin: 0 }}>Q</span>
-            <span className="font-display" style={{ fontSize: '0.68rem' }}>SPECIAL</span>
+            <span className="font-display" style={{ fontSize: '0.68rem' }}>INFERNO</span>
           </button>
 
           <button className="ability-btn" onClick={() => onAction('transform')}>
@@ -342,18 +327,18 @@ export function GameHud({
           <button className="ability-btn" onClick={() => onAction('ultimate')}>
             <div className="ability-cd" style={{ height: `${(hud.cooldowns.ultimate / hud.maxCooldowns.ultimate) * 100}%` }} />
             <span className="keycap" style={{ margin: 0 }}>X</span>
-            <span className="font-display" style={{ fontSize: '0.68rem' }}>ULTIMATE</span>
+            <span className="font-display" style={{ fontSize: '0.68rem' }}>SOLARIS</span>
           </button>
         </div>
 
         {!hud.pointerLocked && hud.phase === 'playing' && (
           <div style={{ fontSize: '0.76rem', color: 'rgba(226,232,240,0.72)', letterSpacing: '0.08em' }}>
-            Click arena to lock mouse · [MMB] drag rotates camera · [F/Tab] Lock-On · [C] Dodge Dash
+            Click arena to lock mouse · Hold [RMB] Charged Slash · [Shift+LMB] Sprint Slash · [F/Tab] Lock-On
           </div>
         )}
       </div>
 
-      {/* Tactical Bottom-Right Radar */}
+      {/* Tactical Radar */}
       <div className="tactical-radar" style={{ width: radarSize, height: radarSize }}>
         <div className="radar-ring-inner" />
         <div className="radar-cross-h" />
@@ -391,7 +376,6 @@ export function GameHud({
         />
       </div>
 
-      {/* Pause Overlay */}
       {hud.phase === 'paused' && (
         <div className="modal-backdrop interactive">
           <div className="panel modal-card">
@@ -431,7 +415,6 @@ export function GameHud({
         </div>
       )}
 
-      {/* Victory Overlay */}
       {hud.phase === 'victory' && hud.lastRewards && (
         <div className="modal-backdrop interactive">
           <div className="panel modal-card" style={{ borderColor: 'rgba(34,197,94,0.55)' }}>
@@ -461,11 +444,6 @@ export function GameHud({
                 <div className="font-display" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>+{hud.lastRewards.cores}</div>
               </div>
             </div>
-            {hud.lastRewards.unlockedGold && (
-              <div className="font-display" style={{ color: '#fbbf24', fontSize: '0.9rem', letterSpacing: '0.12em' }}>
-                NEW HERO UNLOCKED: GOLD RANGER [6]
-              </div>
-            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               {hud.lastRewards.nextLevel && (
                 <button id="btn-next-level" className="btn-primary" onClick={() => onNextLevel(hud.lastRewards!.nextLevel!)}>
@@ -483,20 +461,19 @@ export function GameHud({
         </div>
       )}
 
-      {/* Defeat Overlay */}
       {hud.phase === 'defeat' && (
         <div className="modal-backdrop interactive">
           <div className="panel modal-card" style={{ borderColor: 'rgba(239,68,68,0.55)' }}>
-            <div className="eyebrow" style={{ color: '#ef4444' }}>Squad Overwhelmed</div>
-            <h2 className="font-display" style={{ fontSize: '2rem', fontWeight: 900 }}>MISSION FAILED</h2>
-            <p style={{ color: '#cbd5e1', fontSize: '1rem' }}>
-              Score: {hud.score.toLocaleString()} · Try dashing with [C], locking targets with [F], or summoning your Zord [Z].
+            <div className="eyebrow" style={{ color: '#ef4444' }}>Mission Failed</div>
+            <h2 className="font-display" style={{ fontSize: '2rem', fontWeight: 900 }}>DEFEATED</h2>
+            <p style={{ color: '#cbd5e1', fontSize: '0.96rem' }}>
+              Upgrade Red Ranger&apos;s Ignis Blade, Armor, or Energy Core in the Armory and strike back!
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              <button id="btn-retry-defeat" className="btn-primary" onClick={onRetry}>
+              <button id="btn-retry" className="btn-primary" onClick={onRetry}>
                 <RotateCcw size={16} /> Retry Level {hud.levelNumber}
               </button>
-              <button className="btn-secondary" onClick={onExitToMenu}>
+              <button id="btn-defeat-menu" className="btn-secondary" onClick={onExitToMenu}>
                 <Home size={16} /> Return to Base
               </button>
             </div>

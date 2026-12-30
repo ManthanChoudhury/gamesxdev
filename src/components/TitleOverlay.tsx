@@ -1,9 +1,9 @@
 import { Play, Shield, Map, Gamepad2, Volume2, VolumeX } from 'lucide-react';
-import { RANGER_MAP } from '../game/data/rangers';
-import type { RangerId } from '../game/types';
+import { RED_RANGER } from '../game/data/rangers';
+import { ARMOR_TRIMS, type ArmorTrimId } from '../game/types';
 
 interface TitleOverlayProps {
-  activeRangerId: RangerId;
+  armorTrim: ArmorTrimId;
   unlockedLevel: number;
   muted: boolean;
   onPlay: () => void;
@@ -14,7 +14,7 @@ interface TitleOverlayProps {
 }
 
 export function TitleOverlay({
-  activeRangerId,
+  armorTrim,
   unlockedLevel,
   muted,
   onPlay,
@@ -23,7 +23,7 @@ export function TitleOverlay({
   onOpenControls,
   onToggleMute,
 }: TitleOverlayProps) {
-  const ranger = RANGER_MAP[activeRangerId];
+  const trim = ARMOR_TRIMS[armorTrim];
 
   return (
     <div className="overlay-layer">
@@ -31,7 +31,7 @@ export function TitleOverlay({
         <div className="title-top">
           <div className="brand-mark">
             <span className="brand-diamond" />
-            <span>GAMESXDEV · 3D ACTION RPG</span>
+            <span>GAMESXDEV · SOLO 3D ACTION RPG</span>
           </div>
           <button
             id="btn-title-mute"
@@ -44,12 +44,12 @@ export function TitleOverlay({
         </div>
 
         <div className="title-hero">
-          <div className="eyebrow">Shadow Legion Invasion · World 1–6 Campaign</div>
-          <h1 className="title-heading">POWER RANGERS</h1>
+          <div className="eyebrow">Shadow Legion Invasion · 30-Level Campaign</div>
+          <h1 className="title-heading">RED RANGER</h1>
           <div className="title-subhead">Rise of the Zords</div>
           <p className="title-desc">
-            Command a squad of futuristic Rangers, evolve through 4 transformation tiers, summon towering
-            Zords, and combine into the Megazord to defeat colossal alien bosses.
+            Master Ignis Blade combos, charged guard-breaks, contextual finishers, 4 transformation
+            tiers, and the Tyranno Rex Zord against 12 distinct Shadow Legion enemy archetypes.
           </p>
 
           <div className="title-actions interactive">
@@ -59,7 +59,7 @@ export function TitleOverlay({
             </button>
             <button id="btn-open-hangar" className="btn-secondary" onClick={onOpenHangar}>
               <Shield size={16} />
-              Rangers &amp; Zords
+              Armory &amp; Zord
             </button>
             <button id="btn-open-missions" className="btn-secondary" onClick={onOpenMissions}>
               <Map size={16} />
@@ -75,14 +75,14 @@ export function TitleOverlay({
         <div className="title-footer">
           <div className="quick-keys">
             <span><span className="keycap">WASD</span>Move</span>
-            <span><span className="keycap">LMB</span>Attack</span>
+            <span><span className="keycap">LMB</span>Combo</span>
+            <span><span className="keycap">RMB</span>Heavy / Charge</span>
+            <span><span className="keycap">C</span>Dash</span>
             <span><span className="keycap">R</span>Transform</span>
             <span><span className="keycap">Z</span>Zord</span>
-            <span><span className="keycap">M</span>Megazord</span>
-            <span><span className="keycap">1–5</span>Switch</span>
           </div>
           <div className="font-display" style={{ fontSize: '0.72rem', letterSpacing: '0.16em' }}>
-            ACTIVE: <span style={{ color: ranger.emissiveColor }}>{ranger.name.toUpperCase()}</span>
+            {RED_RANGER.codename} · <span style={{ color: trim.accent }}>{trim.label}</span>
           </div>
         </div>
       </div>

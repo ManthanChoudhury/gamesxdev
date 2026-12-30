@@ -1,6 +1,8 @@
 import {
   getUpgradeCost,
   UPGRADE_MAX_LEVEL,
+  type ArmorTrimId,
+  type HeroUpgrades,
   type RangerId,
   type SaveData,
   type UpgradeKey,
@@ -8,8 +10,18 @@ import {
 import type { GraphicsQuality } from '../vfx/AnimeStyle';
 
 const STORAGE_KEY = 'power_rangers_rise_of_the_zords_save_v1';
-const VALID_RANGERS = new Set<RangerId>(['red', 'blue', 'yellow', 'black', 'pink', 'gold']);
 const VALID_QUALITIES = new Set<GraphicsQuality>(['high', 'balanced', 'performance']);
+const VALID_TRIMS = new Set<ArmorTrimId>(['crimson', 'solar', 'obsidian', 'prime']);
+
+const DEFAULT_UPGRADES: HeroUpgrades = {
+  weapon: 0,
+  armor: 0,
+  speed: 0,
+  energy: 0,
+  special: 0,
+  ultimate: 0,
+  zord: 0,
+};
 
 const DEFAULT_SAVE: SaveData = {
   unlockedLevel: 1,
@@ -24,12 +36,9 @@ const DEFAULT_SAVE: SaveData = {
     pink: 0,
     gold: 0,
   },
-  morphCores: 150,
-  upgrades: {
-    weapon: 0,
-    armor: 0,
-    zord: 0,
-  },
+  morphCores: 200,
+  upgrades: { ...DEFAULT_UPGRADES },
+  armorTrim: 'crimson',
   graphicsQuality: 'high',
   totalScore: 0,
   muted: false,
@@ -45,12 +54,18 @@ function clampNonNegNumber(value: unknown, fallback: number): number {
   return Math.max(0, value);
 }
 
+/**
+ * Sanitizes v1/legacy multi-Ranger saves cleanly:
+ * - Always resolves selectedRanger to 'red'.
+ * - Preserves completed levels, score, cores, audio/quality settings, and legacy XP map.
+ * - Rolls over any legacy non-Red XP into Red Ranger if Red had none so players lose nothing.
+ */
 export function sanitizeSaveData(raw: unknown): SaveData {
   const fresh: SaveData = {
     ...DEFAULT_SAVE,
     completedLevels: {},
     rangerXp: { ...DEFAULT_SAVE.rangerXp },
-    upgrades: { ...DEFAULT_SAVE.upgrades },
+    upgrades: { ...DEFAULT_UPGRADES },
   };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return fresh;
@@ -74,7 +89,7 @@ export function sanitizeSaveData(raw: unknown): SaveData {
   const rawXp = (p.rangerXp && typeof p.rangerXp === 'object' && !Array.isArray(p.rangerXp)
     ? p.rangerXp
     : {}) as Record<string, unknown>;
-  const rangerXp: SaveData['rangerXp'] = {
+  const legacyXp: Record<RangerId, number> = {
     red: Math.floor(clampNonNegNumber(rawXp.red, 0)),
     blue: Math.floor(clampNonNegNumber(rawXp.blue, 0)),
     yellow: Math.floor(clampNonNegNumber(rawXp.yellow, 0)),
@@ -83,34 +98,46 @@ export function sanitizeSaveData(raw: unknown): SaveData {
     gold: Math.floor(clampNonNegNumber(rawXp.gold, 0)),
   };
 
+  // Preserve total earned XP if a legacy player mainly played another Ranger
+  if (legacyXp.red === 0) {
+    const rollover = legacyXp.blue + legacyXp.yellow + legacyXp.black + legacyXp.pink + legacyXp.gold;
+    if (rollover > 0) {
+      legacyXp.red = rollover;
+    }
+  }
+
   const rawUpgrades = (p.upgrades && typeof p.upgrades === 'object' && !Array.isArray(p.upgrades)
     ? p.upgrades
     : {}) as Record<string, unknown>;
-  const upgrades: SaveData['upgrades'] = {
+  const upgrades: HeroUpgrades = {
     weapon: clampInt(rawUpgrades.weapon, 0, 0, UPGRADE_MAX_LEVEL),
     armor: clampInt(rawUpgrades.armor, 0, 0, UPGRADE_MAX_LEVEL),
+    speed: clampInt(rawUpgrades.speed, 0, 0, UPGRADE_MAX_LEVEL),
+    energy: clampInt(rawUpgrades.energy, 0, 0, UPGRADE_MAX_LEVEL),
+    special: clampInt(rawUpgrades.special, 0, 0, UPGRADE_MAX_LEVEL),
+    ultimate: clampInt(rawUpgrades.ultimate, 0, 0, UPGRADE_MAX_LEVEL),
     zord: clampInt(rawUpgrades.zord, 0, 0, UPGRADE_MAX_LEVEL),
   };
-
-  const goldUnlocked = Boolean(p.goldUnlocked);
-  const rawRanger = typeof p.selectedRanger === 'string' && VALID_RANGERS.has(p.selectedRanger as RangerId)
-    ? (p.selectedRanger as RangerId)
-    : 'red';
-  const selectedRanger: RangerId = rawRanger === 'gold' && !goldUnlocked ? 'red' : rawRanger;
 
   const graphicsQuality: GraphicsQuality =
     typeof p.graphicsQuality === 'string' && VALID_QUALITIES.has(p.graphicsQuality as GraphicsQuality)
       ? (p.graphicsQuality as GraphicsQuality)
       : 'high';
 
+  const armorTrim: ArmorTrimId =
+    typeof p.armorTrim === 'string' && VALID_TRIMS.has(p.armorTrim as ArmorTrimId)
+      ? (p.armorTrim as ArmorTrimId)
+      : 'crimson';
+
   return {
     unlockedLevel: clampInt(p.unlockedLevel, 1, 1, 30),
     completedLevels,
-    goldUnlocked,
-    selectedRanger,
-    rangerXp,
+    goldUnlocked: Boolean(p.goldUnlocked),
+    selectedRanger: 'red',
+    rangerXp: legacyXp,
     morphCores: Math.floor(clampNonNegNumber(p.morphCores, DEFAULT_SAVE.morphCores)),
     upgrades,
+    armorTrim,
     graphicsQuality,
     totalScore: Math.floor(clampNonNegNumber(p.totalScore, 0)),
     muted: Boolean(p.muted),
@@ -142,10 +169,8 @@ export class SaveManager {
     level: number,
     stars: number,
     score: number,
-    xp: number,
-    rangerId: RangerId,
-    unlockGold: boolean
-  ): { data: SaveData; newlyUnlockedGold: boolean; coresEarned: number } {
+    xp: number
+  ): { data: SaveData; coresEarned: number } {
     const safeLevel = clampInt(level, 1, 1, 30);
     const safeStars = clampInt(stars, 1, 1, 3);
     const safeScore = Math.floor(clampNonNegNumber(score, 0));
@@ -159,18 +184,13 @@ export class SaveManager {
     };
     data.unlockedLevel = Math.max(data.unlockedLevel, Math.min(30, safeLevel + 1));
     data.totalScore += safeScore;
-    data.rangerXp[rangerId] = (data.rangerXp[rangerId] ?? 0) + safeXp;
+    data.rangerXp.red = (data.rangerXp.red ?? 0) + safeXp;
 
-    const coresEarned = 80 + safeLevel * 25 + safeStars * 25;
+    const coresEarned = 90 + safeLevel * 25 + safeStars * 30;
     data.morphCores += coresEarned;
 
-    const newlyUnlockedGold = unlockGold && !data.goldUnlocked;
-    if (unlockGold) {
-      data.goldUnlocked = true;
-    }
-
     this.save(data);
-    return { data, newlyUnlockedGold, coresEarned };
+    return { data, coresEarned };
   }
 
   static purchaseUpgrade(key: UpgradeKey): { data: SaveData; ok: boolean } {
@@ -184,6 +204,13 @@ export class SaveManager {
     data.upgrades[key] = current + 1;
     this.save(data);
     return { data, ok: true };
+  }
+
+  static setArmorTrim(trim: ArmorTrimId): SaveData {
+    const data = this.load();
+    data.armorTrim = VALID_TRIMS.has(trim) ? trim : 'crimson';
+    this.save(data);
+    return data;
   }
 
   static reset(): SaveData {
