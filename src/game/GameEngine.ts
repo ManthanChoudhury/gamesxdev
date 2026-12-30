@@ -1631,6 +1631,7 @@ export class GameEngine {
             c.alive = false;
             c.mesh.setEnabled(false);
             this.vfx.explosion(c.position, '#38bdf8', 3.4, 0.36);
+            this.env?.impact(c.position, 2.8, 1.15);
             this.score += 100;
             this.spawnOrb(new Vector3(c.position.x, 0, c.position.z), Math.random() < 0.45 ? 'energy' : Math.random() < 0.7 ? 'heal' : 'zord');
           }
@@ -1683,6 +1684,7 @@ export class GameEngine {
     this.megazordCharge = Math.min(100, this.megazordCharge + (e.kind === 'boss' ? 4.2 : 2.6) * zMult);
 
     this.sound.playHit(crit || isStaggered);
+    this.env?.impact(e.position, Math.min(5.2, 1.35 + amount * 0.018), crit || isStaggered ? 1.35 : 0.85);
     this.vfx.sparkBurst(e.position.add(new Vector3(0, 1.5 * e.scale, 0)), crit || isStaggered ? '#fde047' : '#fb923c', crit ? 8 : 4);
     this.addFloatingText(
       e.position.add(new Vector3(0, 2.5 * e.scale, 0)),
@@ -1796,6 +1798,7 @@ export class GameEngine {
     const finalDmg = Math.max(1, Math.round(dmg));
 
     this.hp = Math.max(0, this.hp - finalDmg);
+    this.env?.impact(this.playerPos, 1.8 + finalDmg * 0.035, rawAmount >= 22 ? 1.25 : 0.7);
     this.rangerHpMap[this.activeRangerId] = this.hp;
     this.hurtTimer = 0.24;
     if (rawAmount >= 22 && !this.isZordActive && !this.isMegazordActive) {
@@ -2260,6 +2263,7 @@ export class GameEngine {
               e.bossPattern = 'slam';
             } else {
               this.vfx.shockwave(e.position, '#ef4444', e.attackRange * 1.05, 0.42, 0.35);
+              this.env?.impact(e.position, Math.min(7.5, e.attackRange * 0.62), 1.55);
               if (dist <= e.attackRange + (this.isMegazordActive ? 2.2 : 1.0)) {
                 this.damagePlayer(e.damage);
               }
