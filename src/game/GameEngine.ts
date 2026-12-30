@@ -35,6 +35,7 @@ import {
   type RangerId,
   type TransformationTier,
 } from './types';
+import { PerfMonitor } from './perf/PerfMonitor';
 import { VfxManager } from './vfx/VfxManager';
 import type { GraphicsQuality } from './vfx/AnimeStyle';
 import { buildEnvironment, type EnvironmentHandle } from './world/EnvironmentBuilder';
@@ -64,6 +65,7 @@ export class GameEngine {
   private camera: FreeCamera;
   private sound: SoundEngine;
   private vfx: VfxManager;
+  private perf: PerfMonitor;
   private env: EnvironmentHandle | null = null;
   private onHudUpdate: (snapshot: HudSnapshot) => void;
 
@@ -237,18 +239,38 @@ export class GameEngine {
     this.camera.minZ = 0.4;
     this.camera.maxZ = 450;
     this.vfx = new VfxManager(this.scene);
+    this.perf = new PerfMonitor(this.engine, this.scene, () => ({
+      screen: this.screen,
+      phase: this.phase,
+      levelNumber: this.levelSpec.level,
+      worldId: this.levelSpec.worldId,
+      quality: this.graphicsQuality,
+      activeRangerId: this.activeRangerId,
+      enemyCount: this.enemies.length,
+      isZordActive: this.isZordActive,
+      isMegazordActive: this.isMegazordActive,
+    }));
 
     this.setupEnvironmentForWorld('earth');
     this.spawnRangerRig(this.activeRangerId, this.tier);
     this.spawnShowcaseZord();
     this.attachEvents();
     this.emitHud();
+    this.perf.markAppBooted();
+    this.perf.markMenuReady();
 
     this.engine.runRenderLoop(() => {
       if (this.disposed) return;
       const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
+      const t0 = performance.now();
       this.tick(dt);
+      const t1 = performance.now();
+      const dcBefore = this.engine._drawCalls?.current ?? 0;
       this.scene.render();
+      const dcAfter = this.engine._drawCalls?.current ?? 0;
+      const frameDrawCalls = dcAfter >= dcBefore ? dcAfter - dcBefore : dcAfter;
+      const t2 = performance.now();
+      this.perf.recordFrame(t1 - t0, t2 - t1, frameDrawCalls);
     });
   }
 
@@ -306,6 +328,11 @@ export class GameEngine {
   private handleKeyDown = (e: KeyboardEvent) => {
     this.sound.unlock();
     const code = e.code;
+    if (code === 'F3') {
+      e.preventDefault();
+      this.perf.toggleOverlay();
+      return;
+    }
     this.keys.add(code);
 
     if (this.screen !== 'playing') return;
@@ -445,6 +472,7 @@ export class GameEngine {
       this.exitPointerLock();
       this.clearCombatEntities();
       this.dismissMechs();
+      this.env?.spawnBeacons(0);
       this.playerPos.set(0, 0, 0);
       this.playerYaw = 0;
       if (this.rangerRig) {
@@ -454,9 +482,13 @@ export class GameEngine {
         this.rangerRig.setTransformationTier(this.tier);
       }
       if (screen === 'hangar') {
+        const t0 = performance.now();
         this.hangarYaw = Math.PI - 0.34;
+        this.spawnShowcaseZord();
+        this.perf.recordLoadDuration('hangarEnterMs', performance.now() - t0);
+      } else {
+        this.spawnShowcaseZord();
       }
-      this.spawnShowcaseZord();
     }
     this.emitHud();
   }
@@ -489,6 +521,7 @@ export class GameEngine {
   }
 
   public startLevel(levelNumber: number) {
+    const levelStartMs = performance.now();
     this.sound.unlock();
     this.levelSpec = getLevelSpec(levelNumber);
     const world = WORLD_MAP[this.levelSpec.worldId];
@@ -543,6 +576,7 @@ export class GameEngine {
     this.spawnAllies();
     this.spawnWave(0);
     this.showBanner(`LEVEL ${this.levelSpec.level}: ${this.levelSpec.title.toUpperCase()}`, this.levelSpec.objective, spec.emissiveColor);
+    this.perf.recordLoadDuration('lastLevelLoadMs', performance.now() - levelStartMs);
     this.emitHud();
   }
 
@@ -640,12 +674,14 @@ export class GameEngine {
     const spec = RANGER_MAP[id];
     if (id === 'red') {
       this.heroLoading = true;
+      const glbStartMs = performance.now();
       const glbRig = new RedRangerGlbRig(
         this.scene,
         this.graphicsQuality,
         () => {
           if (this.disposed || this.rangerRig !== glbRig) return;
           this.heroLoading = false;
+          this.perf.recordLoadDuration('heroGlbLoadMs', performance.now() - glbStartMs);
           glbRig.setTransformationTier(this.tier);
           glbRig.setShieldActive(this.shieldTimer > 0);
           this.registerHeroShadowCasters(glbRig.getShadowCasterMeshes());
@@ -1044,7 +1080,9 @@ export class GameEngine {
     this.phase = 'summoning';
 
     const spec = RANGER_MAP[this.activeRangerId];
+    const zordStartMs = performance.now();
     this.zordRig = buildIndividualZord(this.scene, spec.zord);
+    this.perf.recordLoadDuration('zordLoadMs', performance.now() - zordStartMs);
     this.zordRig.root.position = new Vector3(this.playerPos.x, 18, this.playerPos.z);
     this.zordRig.root.rotation.y = this.playerYaw;
     this.rangerRig?.root.setEnabled(false);
@@ -1080,7 +1118,9 @@ export class GameEngine {
     this.impactFlashTimer = 0.22;
     this.speedLinesTimer = 0.95;
 
+    const megaStartMs = performance.now();
     this.megazordRig = buildMegazord(this.scene);
+    this.perf.recordLoadDuration('megazordLoadMs', performance.now() - megaStartMs);
     this.megazordRig.root.position = this.playerPos.clone();
     this.megazordRig.root.rotation.y = this.playerYaw;
     this.rangerRig?.root.setEnabled(false);
@@ -2670,6 +2710,7 @@ export class GameEngine {
     this.vfx.dispose();
     this.env?.dispose();
     this.env = null;
+    this.perf.dispose();
     this.scene.dispose();
     this.engine.dispose();
   }
