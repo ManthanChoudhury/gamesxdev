@@ -16,6 +16,13 @@ import '@babylonjs/loaders/glTF';
 import type { TransformationTier } from '../types';
 import { applyCelOutline, type GraphicsQuality } from '../vfx/AnimeStyle';
 import type { RangerAnimState } from './RangerMesh';
+import {
+  canTransitionClip,
+  CLIP_SPECS,
+  computeClipDurationSeconds,
+  selectDesiredClip,
+  type RangerClipName,
+} from './animationState';
 
 // Scene-scoped container cache prevents cross-scene reuse bugs and disposes cleanly on scene teardown.
 const sceneContainerCaches = new WeakMap<Scene, Map<string, Promise<AssetContainer>>>();
@@ -79,36 +86,6 @@ function loadContainerCached(url: string, scene: Scene, maxRetries = 1): Promise
   return promise;
 }
 
-interface ClipSpec {
-  loop: boolean;
-  priority: number;
-  fadeIn: number;
-  defaultSpeed: number;
-}
-
-const CLIP_SPECS: Record<string, ClipSpec> = {
-  Idle: { loop: true, priority: 0, fadeIn: 0.2, defaultSpeed: 1.0 },
-  Walk: { loop: true, priority: 10, fadeIn: 0.16, defaultSpeed: 1.0 },
-  Run: { loop: true, priority: 12, fadeIn: 0.14, defaultSpeed: 1.08 },
-  Sprint: { loop: true, priority: 14, fadeIn: 0.12, defaultSpeed: 1.18 },
-  Jump: { loop: false, priority: 20, fadeIn: 0.1, defaultSpeed: 1.05 },
-  Fall: { loop: true, priority: 22, fadeIn: 0.14, defaultSpeed: 1.0 },
-  Landing: { loop: false, priority: 28, fadeIn: 0.08, defaultSpeed: 1.35 },
-  LightAttack1: { loop: false, priority: 45, fadeIn: 0.07, defaultSpeed: 1.32 },
-  LightAttack2: { loop: false, priority: 46, fadeIn: 0.07, defaultSpeed: 1.35 },
-  LightAttack3: { loop: false, priority: 48, fadeIn: 0.07, defaultSpeed: 1.28 },
-  HeavyAttack: { loop: false, priority: 50, fadeIn: 0.08, defaultSpeed: 1.18 },
-  Dodge: { loop: false, priority: 55, fadeIn: 0.06, defaultSpeed: 1.45 },
-  HitReaction: { loop: false, priority: 60, fadeIn: 0.06, defaultSpeed: 1.2 },
-  Knockback: { loop: false, priority: 65, fadeIn: 0.06, defaultSpeed: 1.15 },
-  SpecialAttack: { loop: false, priority: 70, fadeIn: 0.08, defaultSpeed: 1.15 },
-  UltimateAttack: { loop: false, priority: 80, fadeIn: 0.08, defaultSpeed: 1.08 },
-  SwordFinisher: { loop: false, priority: 82, fadeIn: 0.07, defaultSpeed: 1.12 },
-  Transformation: { loop: false, priority: 90, fadeIn: 0.1, defaultSpeed: 1.05 },
-  Victory: { loop: true, priority: 100, fadeIn: 0.22, defaultSpeed: 0.92 },
-  Defeat: { loop: false, priority: 100, fadeIn: 0.18, defaultSpeed: 1.0 },
-};
-
 const TIER_SCALES: Record<TransformationTier, number> = {
   0: 1.42,
   1: 1.46,
@@ -163,7 +140,6 @@ export class RedRangerGlbRig {
   private animGroups = new Map<string, AnimationGroup>();
   private activeBlends: ActiveBlendEntry[] = [];
   private currentClip = '';
-  private currentPriority = -1;
   private currentClipTime = 0;
   private currentClipDuration = 0.5;
   private currentClipLoops = true;
@@ -604,7 +580,7 @@ export class RedRangerGlbRig {
   }
 
   public playClip(name: string, loop?: boolean, speed?: number) {
-    const spec = CLIP_SPECS[name];
+    const spec = CLIP_SPECS[name as RangerClipName];
     this.transitionTo(name, speed ?? spec?.defaultSpeed ?? 1.0, false, loop);
   }
 
@@ -612,11 +588,10 @@ export class RedRangerGlbRig {
     const nextGroup = this.animGroups.get(name);
     if (!nextGroup) return;
 
-    const spec = CLIP_SPECS[name] ?? { loop: true, priority: 0, fadeIn: 0.14, defaultSpeed: 1.0 };
+    const spec = CLIP_SPECS[name as RangerClipName] ?? { loop: true, priority: 0, fadeIn: 0.14, defaultSpeed: 1.0 };
     const shouldLoop = loopOverride ?? spec.loop;
 
     if (this.currentClip === name && !forceRestart) {
-      // Update playback speed smoothly without restarting clip frame 0
       nextGroup.speedRatio = speed;
       return;
     }
@@ -655,11 +630,10 @@ export class RedRangerGlbRig {
     }
 
     this.currentClip = name;
-    this.currentPriority = spec.priority;
     this.currentClipLoops = shouldLoop;
     this.currentClipTime = 0;
-    const rawDuration = Math.max(0.01, (nextGroup.to - nextGroup.from) / 30);
-    this.currentClipDuration = rawDuration / Math.max(0.1, speed);
+    const fps = nextGroup.targetedAnimations[0]?.animation.framePerSecond || 60;
+    this.currentClipDuration = computeClipDurationSeconds(nextGroup.from, nextGroup.to, fps, speed);
   }
 
   private updateAnimationBlends(dt: number) {
@@ -759,94 +733,20 @@ export class RedRangerGlbRig {
       this.applyTierInstant(this.currentTier);
     }
 
-    // Determine desired state clip + foot-matched playback speed
-    let desiredClip = 'Idle';
-    let desiredSpeed = 1.0;
-    let swordActive = false;
-
-    if (state.victory) {
-      desiredClip = 'Victory';
-      desiredSpeed = 0.92;
-    } else if (state.defeat) {
-      desiredClip = 'Defeat';
-      desiredSpeed = 1.0;
-    } else if ((state.finisherTimer ?? 0) > 0) {
-      desiredClip = 'SwordFinisher';
-      desiredSpeed = 1.12;
-      swordActive = true;
-    } else if ((state.ultimateTimer ?? 0) > 0) {
-      desiredClip = 'UltimateAttack';
-      desiredSpeed = 1.08;
-      swordActive = true;
-    } else if ((state.specialTimer ?? 0) > 0) {
-      desiredClip = 'SpecialAttack';
-      desiredSpeed = 1.15;
-      swordActive = true;
-    } else if ((state.knockbackTimer ?? 0) > 0) {
-      desiredClip = 'Knockback';
-      desiredSpeed = 1.15;
-    } else if (state.hurtTimer > 0) {
-      desiredClip = 'HitReaction';
-      desiredSpeed = 1.2;
-    } else if (state.dashing) {
-      desiredClip = 'Dodge';
-      desiredSpeed = 1.45;
-    } else if (state.attackTimer > 0) {
-      if (state.heavy) {
-        desiredClip = 'HeavyAttack';
-        desiredSpeed = 1.18;
-      } else if (state.comboStep === 1) {
-        desiredClip = 'LightAttack2';
-        desiredSpeed = 1.35;
-      } else if (state.comboStep === 2) {
-        desiredClip = 'LightAttack3';
-        desiredSpeed = 1.28;
-      } else {
-        desiredClip = 'LightAttack1';
-        desiredSpeed = 1.32;
-      }
-      // Show glowing blade trail strictly during active swing frames (not late recovery)
-      const atkDur = Math.max(0.1, state.attackDuration);
-      const atkProgress = 1 - state.attackTimer / atkDur;
-      swordActive = atkProgress >= 0.12 && atkProgress <= 0.82;
-    } else if (!state.grounded) {
-      if ((state.verticalVel ?? 0) < -1.0) {
-        desiredClip = 'Fall';
-        desiredSpeed = 1.0;
-      } else {
-        desiredClip = 'Jump';
-        desiredSpeed = 1.05;
-      }
-    } else if (this.landingTimer > 0 && state.moveSpeed < 0.25) {
-      desiredClip = 'Landing';
-      desiredSpeed = 1.35;
-    } else if (state.moveSpeed > 0.08) {
-      if (state.sprinting && state.moveSpeed > 0.65) {
-        desiredClip = 'Sprint';
-        desiredSpeed = Math.max(0.9, Math.min(1.42, 0.72 + state.moveSpeed * 0.44));
-      } else if (state.moveSpeed > 0.48) {
-        desiredClip = 'Run';
-        desiredSpeed = Math.max(0.8, Math.min(1.32, 0.65 + state.moveSpeed * 0.56));
-      } else {
-        desiredClip = 'Walk';
-        desiredSpeed = Math.max(0.65, Math.min(1.25, 0.58 + state.moveSpeed * 1.15));
-      }
+    const selection = selectDesiredClip(state, this.landingTimer);
+    if (
+      canTransitionClip(
+        this.currentClip,
+        this.currentClipLoops,
+        this.currentClipTime,
+        this.currentClipDuration,
+        selection.clip
+      )
+    ) {
+      this.transitionTo(selection.clip, selection.speed);
     }
 
-    // Priority gate: prevent lower-priority locomotion/idle from cutting off an unfinished one-shot clip
-    const desiredPriority = CLIP_SPECS[desiredClip]?.priority ?? 0;
-    const isOneShotActive = !this.currentClipLoops && this.currentClipTime < this.currentClipDuration;
-    const canTransition =
-      desiredClip === this.currentClip ||
-      desiredPriority >= this.currentPriority ||
-      !isOneShotActive ||
-      desiredClip === 'Dodge'; // Responsive anime dodge-cancel!
-
-    if (canTransition) {
-      this.transitionTo(desiredClip, desiredSpeed);
-    }
-
-    this.updateSwordGlow(swordActive, dt);
+    this.updateSwordGlow(selection.swordActive, dt);
     this.updateAnimationBlends(dt);
   }
 

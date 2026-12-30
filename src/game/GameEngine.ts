@@ -12,6 +12,7 @@ import { getLevelSpec, WORLD_MAP } from './data/campaign';
 import { RANGER_MAP, RANGERS } from './data/rangers';
 import {
   createEnemy,
+  disposeEnemy,
   type EnemyEntity,
   type EnergyOrb,
   type ProjectileEntity,
@@ -748,7 +749,7 @@ export class GameEngine {
   }
 
   private clearCombatEntities() {
-    this.enemies.forEach((e) => e.root.dispose());
+    this.enemies.forEach((e) => disposeEnemy(e));
     this.enemies = [];
     this.projectiles.forEach((p) => {
       p.mesh.material?.dispose();
@@ -920,7 +921,7 @@ export class GameEngine {
   }
 
   private tryDash() {
-    if (this.cooldowns.dash > 0 || this.dashTimer > 0) return;
+    if (this.cooldowns.dash > 0 || this.dashTimer > 0 || this.morphTimer > 0 || this.finisherTimer > 0) return;
     let ix = 0;
     let iz = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) iz += 1;
@@ -1099,6 +1100,7 @@ export class GameEngine {
   }
 
   private tryAttack(heavy: boolean) {
+    if (this.finisherTimer > 0 || this.morphTimer > 0) return;
     if (heavy && this.cooldowns.heavy > 0) return;
     if (!heavy && this.cooldowns.attack > 0) return;
 
@@ -1666,7 +1668,7 @@ export class GameEngine {
       }
       this.score += e.kind === 'boss' ? 2500 : e.kind === 'elite' ? 420 : e.kind === 'brute' ? 320 : 120;
       this.spawnOrb(e.position, Math.random() < 0.35 ? 'heal' : Math.random() < 0.65 ? 'energy' : 'zord');
-      e.root.dispose();
+      disposeEnemy(e);
       this.enemies.splice(idx, 1);
       this.checkWaveClear();
     }
@@ -2136,6 +2138,14 @@ export class GameEngine {
       // Stagger break state!
       if (e.staggerTimer > 0) {
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
+        e.position.addInPlace(e.velocity.scale(dt));
+        e.velocity.scaleInPlace(Math.max(0, 1 - dt * 8));
+        const maxER = (this.env?.arenaRadius ?? 46) - e.radius;
+        const ed = Math.hypot(e.position.x, e.position.z);
+        if (ed > maxER && ed > 0.001) {
+          e.position.x *= maxER / ed;
+          e.position.z *= maxER / ed;
+        }
         e.body.rotation.x = 0.25 + Math.sin(this.time * 18) * 0.08;
         if (e.staggerTimer <= 0) {
           e.poise = e.maxPoise;

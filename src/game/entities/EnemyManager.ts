@@ -279,3 +279,16 @@ export function createEnemy(
     baseColor,
   };
 }
+
+/** Disposes an enemy's unique materials (armor, glow, telegraph) before disposing its mesh hierarchy. */
+export function disposeEnemy(enemy: EnemyEntity): void {
+  const uniqueMats = new Set<NonNullable<Mesh['material']>>();
+  const meshes = enemy.root.getChildMeshes(false);
+  for (const m of meshes) {
+    if (m.material) {
+      uniqueMats.add(m.material);
+    }
+  }
+  enemy.root.dispose();
+  uniqueMats.forEach((mat) => mat.dispose());
+}
