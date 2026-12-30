@@ -17,6 +17,7 @@ import type { ParticleSystem } from '@babylonjs/core/Particles/particleSystem';
 import { Scene } from '@babylonjs/core/scene';
 import type { WorldSpec } from '../types';
 import { disposeHierarchyWithMaterials } from '../utils/dispose';
+import { EnvironmentImpactSystem } from './EnvironmentImpactSystem';
 import {
   applyCelOutline,
   createAnimeGlowLayer,
@@ -55,6 +56,7 @@ export interface EnvironmentHandle {
   beacons: EnergyBeacon[];
   crates: EnergonCrate[];
   shadowGenerator: ShadowGenerator;
+  impact: (position: Vector3, radius?: number, intensity?: number) => void;
   update: (time: number, dt: number) => void;
   spawnBeacons: (count: number) => void;
   spawnCrates: (count?: number) => void;
@@ -233,6 +235,7 @@ export function buildEnvironment(
   quality: GraphicsQuality = 'high'
 ): EnvironmentHandle {
   const root = new TransformNode(`env_${world.id}`, scene);
+  const impactSystem = new EnvironmentImpactSystem(scene, Color3.FromHexString(world.palette.accent), quality);
   const arenaRadius = 46;
   const obstacles: ArenaObstacle[] = [];
   const beacons: EnergyBeacon[] = [];
@@ -631,6 +634,7 @@ export function buildEnvironment(
     beacons,
     crates,
     shadowGenerator,
+    impact: (position, radius, intensity) => impactSystem.impact(position, radius, intensity),
     spawnBeacons,
     spawnCrates,
     update: (time, dt) => {
@@ -656,6 +660,7 @@ export function buildEnvironment(
     dispose: () => {
       clearBeacons();
       clearCrates();
+      impactSystem.dispose();
       weather?.dispose();
       glowLayer?.dispose();
       disposeHierarchyWithMaterials(root, { disposeTextures: true });
