@@ -7,6 +7,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { RangerSpec, TransformationTier } from '../types';
+import { disposeHierarchyWithMaterials } from '../utils/dispose';
 import { applyCelOutline, applyRigCelOutline } from '../vfx/AnimeStyle';
 
 export interface RangerAnimState {
@@ -820,6 +821,6 @@ export class RangerRig {
   }
 
   public dispose() {
-    this.root.dispose();
+    disposeHierarchyWithMaterials(this.root);
   }
 }

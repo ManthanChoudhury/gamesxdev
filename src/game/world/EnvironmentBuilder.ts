@@ -16,6 +16,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { ParticleSystem } from '@babylonjs/core/Particles/particleSystem';
 import { Scene } from '@babylonjs/core/scene';
 import type { WorldSpec } from '../types';
+import { disposeHierarchyWithMaterials } from '../utils/dispose';
 import {
   applyCelOutline,
   createAnimeGlowLayer,
@@ -335,7 +336,9 @@ export function buildEnvironment(
     post.rotation.y = -a;
     post.material = postMat;
     post.parent = root;
-    applyCelOutline(post, 0.06);
+    if (quality !== 'performance') {
+      applyCelOutline(post, 0.06);
+    }
 
     const strip = MeshBuilder.CreateBox(`post_strip_${i}`, { width: 0.32, height: 3.6, depth: 1.52 }, scene);
     strip.position = new Vector3(px, 2.25, pz);
@@ -365,8 +368,10 @@ export function buildEnvironment(
     pylon.position = new Vector3(ox, h / 2, oz);
     pylon.material = postMat;
     pylon.parent = root;
-    applyCelOutline(pylon, 0.07);
-    shadowGenerator.addShadowCaster(pylon);
+    if (quality !== 'performance') {
+      applyCelOutline(pylon, 0.07);
+      shadowGenerator.addShadowCaster(pylon);
+    }
 
     const halo = MeshBuilder.CreateTorus(`pylon_ring_${i}`, { diameter: 3.7, thickness: 0.18, tessellation: 18 }, scene);
     halo.position = new Vector3(ox, h * 0.72, oz);
@@ -527,8 +532,24 @@ export function buildEnvironment(
   skyRing.parent = root;
   animatedRings.push(skyRing);
 
+  // Freeze world matrices on static environment geometry to eliminate redundant per-frame matrix math.
+  const dynamicMeshes = new Set<Mesh>([
+    ...animatedRings,
+    ...floaters.map((f) => f.mesh),
+    ...searchlights,
+  ]);
+  for (const m of root.getChildMeshes(false)) {
+    if (m instanceof Mesh && !dynamicMeshes.has(m)) {
+      m.freezeWorldMatrix();
+    }
+  }
+  sky.doNotSyncBoundingInfo = true;
+
+  let activeCrateMat: StandardMaterial | null = null;
+
   const clearBeacons = () => {
     beacons.forEach((b) => {
+      b.crystal.material?.dispose();
       b.light.dispose();
       b.node.dispose();
     });
@@ -538,6 +559,10 @@ export function buildEnvironment(
   const clearCrates = () => {
     crates.forEach((c) => c.mesh.dispose());
     crates.length = 0;
+    if (activeCrateMat) {
+      activeCrateMat.dispose();
+      activeCrateMat = null;
+    }
   };
 
   const spawnBeacons = (count: number) => {
@@ -583,6 +608,7 @@ export function buildEnvironment(
     const crateMat = new StandardMaterial(`crate_mat_${world.id}`, scene);
     crateMat.diffuseColor = Color3.FromHexString('#0ea5e9');
     crateMat.emissiveColor = Color3.FromHexString('#38bdf8').scale(1.2);
+    activeCrateMat = crateMat;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.3;
       const dist = 12 + (i % 2) * 16;
@@ -592,7 +618,9 @@ export function buildEnvironment(
       box.rotation.y = a;
       box.material = crateMat;
       box.parent = root;
-      applyCelOutline(box, 0.06, '#05080f');
+      if (quality !== 'performance') {
+        applyCelOutline(box, 0.06, '#05080f');
+      }
       crates.push({ id: i, mesh: box, position: pos, hp: 30, alive: true });
     }
   };
@@ -630,7 +658,11 @@ export function buildEnvironment(
       clearCrates();
       weather?.dispose();
       glowLayer?.dispose();
-      root.dispose();
+      disposeHierarchyWithMaterials(root, { disposeTextures: true });
+      if (scene.environmentTexture === envTex) {
+        scene.environmentTexture = null;
+      }
+      envTex.dispose();
       hemi.dispose();
       sun.dispose();
       rim.dispose();

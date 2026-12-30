@@ -6,6 +6,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { ZordSpec } from '../types';
+import { disposeHierarchyWithMaterials } from '../utils/dispose';
 import { applyRigCelOutline } from '../vfx/AnimeStyle';
 
 export interface MechRig {
@@ -217,7 +218,7 @@ export function buildIndividualZord(scene: Scene, zord: ZordSpec): MechRig {
         body.rotation.x = 0;
       }
     },
-    dispose: () => root.dispose(),
+    dispose: () => disposeHierarchyWithMaterials(root),
   };
 }
 
@@ -486,6 +487,6 @@ export function buildMegazord(scene: Scene): MechRig {
         body.rotation.x = 0;
       }
     },
-    dispose: () => root.dispose(),
+    dispose: () => disposeHierarchyWithMaterials(root),
   };
 }

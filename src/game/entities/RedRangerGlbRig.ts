@@ -12,7 +12,6 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Skeleton } from '@babylonjs/core/Bones/skeleton';
-import '@babylonjs/loaders/glTF';
 import type { TransformationTier } from '../types';
 import { applyCelOutline, type GraphicsQuality } from '../vfx/AnimeStyle';
 import type { RangerAnimState } from './RangerMesh';
@@ -23,6 +22,14 @@ import {
   selectDesiredClip,
   type RangerClipName,
 } from './animationState';
+
+let gltfLoaderPromise: Promise<unknown> | null = null;
+function ensureGltfLoader(): Promise<unknown> {
+  if (!gltfLoaderPromise) {
+    gltfLoaderPromise = import('@babylonjs/loaders/glTF');
+  }
+  return gltfLoaderPromise;
+}
 
 // Scene-scoped container cache prevents cross-scene reuse bugs and disposes cleanly on scene teardown.
 const sceneContainerCaches = new WeakMap<Scene, Map<string, Promise<AssetContainer>>>();
@@ -59,7 +66,14 @@ function loadContainerCached(url: string, scene: Scene, maxRetries = 1): Promise
     if (scene.isDisposed) {
       return Promise.reject(new Error('Scene disposed before GLB load started'));
     }
-    return LoadAssetContainerAsync(url, scene).catch((err) => {
+    return ensureGltfLoader()
+      .then(() => {
+        if (scene.isDisposed) {
+          throw new Error('Scene disposed while loading glTF plugin');
+        }
+        return LoadAssetContainerAsync(url, scene);
+      })
+      .catch((err) => {
       if (remaining > 0 && !scene.isDisposed) {
         return new Promise<AssetContainer>((resolve, reject) => {
           setTimeout(() => {

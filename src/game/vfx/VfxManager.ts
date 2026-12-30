@@ -19,6 +19,7 @@ interface ActiveEffect {
 export class VfxManager {
   private scene: Scene;
   private effects: ActiveEffect[] = [];
+  private sparkPool: Mesh[] = [];
   private materialPool = new Map<string, StandardMaterial>();
 
   constructor(scene: Scene) {
@@ -193,29 +194,39 @@ export class VfxManager {
   }
 
   public sparkBurst(pos: Vector3, color: string, count = 7) {
-    // Sparks share pooled material for zero shader allocation spikes during combos
+    // Sparks reuse both pooled meshes and pooled materials for zero allocation spikes during combos
     const mat = this.getPooledMat(color, 3.0, 0.95);
     const capped = Math.min(count, 10);
     for (let i = 0; i < capped; i++) {
-      const box = MeshBuilder.CreateBox('vfx_sp', { size: 0.24 }, this.scene);
-      box.position = pos.clone();
+      let box = this.sparkPool.pop();
+      if (!box) {
+        box = MeshBuilder.CreateBox('vfx_sp', { size: 0.24 }, this.scene);
+      }
+      box.setEnabled(true);
+      box.position.copyFrom(pos);
+      box.rotation.set(0, 0, 0);
+      box.scaling.setAll(1);
       box.material = mat;
       const angle = (i / capped) * Math.PI * 2 + Math.random() * 0.4;
       const speed = 6 + Math.random() * 10;
-      const vy = 3.5 + Math.random() * 6.5;
-      const vel = new Vector3(Math.cos(angle) * speed, vy, Math.sin(angle) * speed);
+      const vx = Math.cos(angle) * speed;
+      let vy = 3.5 + Math.random() * 6.5;
+      const vz = Math.sin(angle) * speed;
 
+      const sparkMesh = box;
       this.effects.push({
-        mesh: box,
+        mesh: sparkMesh,
         mat, // shared — don't dispose individually!
         age: 0,
         duration: 0.34,
         update: (p, dt) => {
-          vel.y -= 20 * dt;
-          box.position.addInPlace(vel.scale(dt));
-          box.rotation.x += dt * 9;
-          box.rotation.y += dt * 7;
-          box.scaling.setAll(Math.max(0.05, 1 - p * 0.9));
+          vy -= 20 * dt;
+          sparkMesh.position.x += vx * dt;
+          sparkMesh.position.y += vy * dt;
+          sparkMesh.position.z += vz * dt;
+          sparkMesh.rotation.x += dt * 9;
+          sparkMesh.rotation.y += dt * 7;
+          sparkMesh.scaling.setAll(Math.max(0.05, 1 - p * 0.9));
         },
       });
     }
@@ -244,7 +255,12 @@ export class VfxManager {
         if (!isPooled) {
           e.mat.dispose();
         }
-        e.mesh.dispose();
+        if (e.mesh.name === 'vfx_sp' && this.sparkPool.length < 24) {
+          e.mesh.setEnabled(false);
+          this.sparkPool.push(e.mesh);
+        } else {
+          e.mesh.dispose();
+        }
         this.effects.splice(i, 1);
       }
     }
@@ -257,6 +273,8 @@ export class VfxManager {
       e.mesh.dispose();
     });
     this.effects = [];
+    this.sparkPool.forEach((m) => m.dispose());
+    this.sparkPool = [];
     this.materialPool.forEach((m) => m.dispose());
     this.materialPool.clear();
   }
