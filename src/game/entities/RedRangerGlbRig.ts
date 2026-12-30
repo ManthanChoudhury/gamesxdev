@@ -218,7 +218,8 @@ export class RedRangerGlbRig {
     this.shieldBubble.parent = this.root;
     this.shieldBubble.setEnabled(false);
 
-    const url = urlOverride ?? (quality === 'performance' ? '/models/red_ranger_lod1.glb' : '/models/red_ranger.glb');
+    const base = import.meta.env.BASE_URL;
+    const url = urlOverride ?? `${base}models/${quality === 'performance' ? 'red_ranger_lod1.glb' : 'red_ranger.glb'}`;
 
     loadContainerCached(url, scene, 1)
       .then((container) => {
