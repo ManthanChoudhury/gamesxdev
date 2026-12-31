@@ -44,6 +44,10 @@ export class EnvironmentDebrisSystem {
     }
   }
 
+  public setAccent(accent: Color3): void {
+    this.material.emissiveColor = accent.scale(0.08);
+  }
+
   public burst(position: Vector3, count: number, force: number): void {
     let spawned = 0;
     for (const body of this.bodies) {
