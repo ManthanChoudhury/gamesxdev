@@ -1567,7 +1567,7 @@ export class GameEngine {
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fde047', 9);
         }
         this.shakeIntensity = 0.28;
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.kind === 'finisher' ? 'ultimate' : 'heavy');
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, 'heavy');
       } else if (s.kind === 'finisher') {
         this.sound.playUltimate();
         this.impactFlashTimer = 0.14;
@@ -1578,7 +1578,7 @@ export class GameEngine {
         if (hasSocket) {
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fef08a', 12);
         }
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true);
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, 'ultimate');
         this.addFloatingText(this.playerPos.add(new Vector3(0, 3.0, 0)), 'SWORD FINISHER!', '#fde047', true);
       } else if (s.kind === 'special') {
         // Red Ranger Inferno Wave: triple blazing projectiles + wide flame arc
