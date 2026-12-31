@@ -86,6 +86,7 @@ export interface HazardZone {
   duration: number;
   damage: number;
   detonated: boolean;
+  color: string;
 }
 
 let nextEnemyId = 1;
