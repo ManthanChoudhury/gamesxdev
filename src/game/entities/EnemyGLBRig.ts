@@ -1,10 +1,10 @@
+import { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
-import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
 import type { EnemyKind } from '../types';
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 
 export type EnemyAnimationState =
   | 'idle'
@@ -39,28 +39,39 @@ export interface EnemyGLBRigOptions {
 }
 
 /**
- * Optional GLB presentation adapter. EnemyManager retains its procedural meshes as a
- * guaranteed fallback; a rig is attached only when a real model asset is supplied.
- * Assets should export named clips for idle/move/attack/reaction states.
+ * Optional GLB presentation adapter. Procedural EnemyManager geometry remains visible
+ * until a real asset loads successfully. The imported hierarchy is isolated under a
+ * dedicated child root so scaling/disposal never mutates the enemy gameplay transform.
  */
 export class EnemyGLBRig {
   public readonly animationGroups: AnimationGroup[];
   public readonly importedMeshes: AbstractMesh[];
+  public readonly rigRoot: TransformNode;
   private activeGroup: AnimationGroup | null = null;
   private disposed = false;
 
   private constructor(
-    private readonly scene: Scene,
-    private readonly parent: TransformNode,
+    parent: TransformNode,
+    kind: EnemyKind,
     meshes: AbstractMesh[],
     nodes: Node[],
     groups: AnimationGroup[],
+    scale: number,
     private readonly aliases: Partial<Record<EnemyAnimationState, string[]>>
   ) {
     this.importedMeshes = meshes;
     this.animationGroups = groups;
+    this.rigRoot = new TransformNode(`enemy_glb_rig_${kind}`, parent.getScene());
+    this.rigRoot.parent = parent;
+    this.rigRoot.scaling.setAll(Math.max(0.1, scale));
+
+    // ImportMeshAsync can return either Mesh or TransformNode roots. Attach only
+    // unparented roots; preserve the internal armature and mesh hierarchy.
     for (const node of nodes) {
-      if (node !== parent && !node.parent) node.parent = parent;
+      if (!node.parent) node.parent = this.rigRoot;
+    }
+    for (const mesh of meshes) {
+      if (!mesh.parent) mesh.parent = this.rigRoot;
     }
   }
 
@@ -74,19 +85,14 @@ export class EnemyGLBRig {
     await import('@babylonjs/loaders/glTF');
     const result = await SceneLoader.ImportMeshAsync(null, options.rootUrl, options.fileName, scene);
     const rig = new EnemyGLBRig(
-      scene,
       parent,
+      kind,
       result.meshes,
       result.transformNodes,
       result.animationGroups,
+      options.scale ?? 1,
       options.animationAliases ?? {}
     );
-    const scale = Math.max(0.1, options.scale ?? 1);
-    for (const mesh of rig.importedMeshes) {
-      if (mesh.parent === parent) continue;
-      if (!mesh.parent) mesh.parent = parent;
-    }
-    parent.scaling.scaleInPlace(scale);
     rig.play('idle');
     return rig;
   }
@@ -112,9 +118,7 @@ export class EnemyGLBRig {
     if (this.disposed) return;
     this.disposed = true;
     this.animationGroups.forEach((group) => group.dispose());
-    this.importedMeshes.forEach((mesh) => {
-      if (!mesh.isDisposed()) mesh.dispose(false, false);
-    });
+    this.rigRoot.dispose(false, true);
   }
 }
 
