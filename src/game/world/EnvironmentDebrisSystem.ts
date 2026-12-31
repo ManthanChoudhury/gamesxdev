@@ -27,8 +27,10 @@ export class EnvironmentDebrisSystem {
   private readonly bodies: DebrisBody[] = [];
   private readonly dustBodies: DustBody[] = [];
   private readonly material: StandardMaterial;
+  private readonly biome: string;
 
   constructor(scene: Scene, quality: 'high' | 'balanced' | 'performance', color: Color3, biome: string) {
+    this.biome = biome;
     const capacity = quality === 'high' ? 30 : quality === 'balanced' ? 18 : 8;
     this.material = new StandardMaterial('environment_debris_material', scene);
     this.material.diffuseColor = color;
@@ -46,7 +48,7 @@ export class EnvironmentDebrisSystem {
             )
           : MeshBuilder.CreatePolyhedron(
               `environment_debris_${i}`,
-              { type: biome === 'frozen' ? 1 : biome === 'fortress' ? 3 : 2, size },
+              { type: this.biome === 'frozen' ? 1 : biome === 'fortress' ? 3 : 2, size },
               scene
             );
       if (biome === 'frozen' || biome === 'final') mesh.scaling.y = 1.45;
@@ -173,7 +175,7 @@ export class EnvironmentDebrisSystem {
       if (dust.active || spawned >= 2) continue;
       dust.mesh.position.copyFrom(position);
       dust.mesh.position.y = Math.max(0.15, position.y + 0.25);
-      const spread = 0.45 + force * (biome === 'desert' ? 0.055 : 0.035);
+      const spread = 0.45 + force * (this.biome === 'desert' ? 0.055 : 0.035);
       const height = biome === 'desert' ? 0.12 + force * 0.006 : biome === 'frozen' ? 0.42 + force * 0.018 : 0.2 + force * 0.012;
       dust.mesh.scaling.set(spread, height, spread);
       dust.life = dust.maxLife =
