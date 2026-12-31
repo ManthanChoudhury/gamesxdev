@@ -13,9 +13,19 @@ interface DebrisBody {
   active: boolean;
 }
 
+interface DustBody {
+  mesh: Mesh;
+  material: StandardMaterial;
+  life: number;
+  maxLife: number;
+  riseSpeed: number;
+  active: boolean;
+}
+
 /** Bounded, pooled lightweight debris. No physics engine or per-impact mesh allocation. */
 export class EnvironmentDebrisSystem {
   private readonly bodies: DebrisBody[] = [];
+  private readonly dustBodies: DustBody[] = [];
   private readonly material: StandardMaterial;
 
   constructor(scene: Scene, quality: 'high' | 'balanced' | 'performance', color: Color3, biome: string) {
@@ -51,6 +61,31 @@ export class EnvironmentDebrisSystem {
         active: false,
       });
     }
+
+    const dustCapacity = quality === 'high' ? 8 : quality === 'balanced' ? 4 : 2;
+    for (let i = 0; i < dustCapacity; i++) {
+      const dustMaterial = new StandardMaterial(`environment_dust_material_${i}`, scene);
+      dustMaterial.diffuseColor = color.clone();
+      dustMaterial.emissiveColor = color.scale(0.04);
+      dustMaterial.alpha = 0.22;
+      dustMaterial.disableLighting = true;
+      const mesh = MeshBuilder.CreateSphere(
+        `environment_dust_${i}`,
+        { diameter: 1, segments: 8 },
+        scene
+      );
+      mesh.material = dustMaterial;
+      mesh.isPickable = false;
+      mesh.setEnabled(false);
+      this.dustBodies.push({
+        mesh,
+        material: dustMaterial,
+        life: 0,
+        maxLife: 0.85,
+        riseSpeed: 0.5,
+        active: false,
+      });
+    }
   }
 
   public setAccent(accent: Color3): void {
@@ -75,6 +110,7 @@ export class EnvironmentDebrisSystem {
       body.mesh.setEnabled(true);
       spawned++;
     }
+    this.spawnDust(position, force);
   }
 
   public update(dt: number): void {
@@ -102,11 +138,47 @@ export class EnvironmentDebrisSystem {
         body.spin.setAll(0);
       }
     }
+
+    for (const dust of this.dustBodies) {
+      if (!dust.active) continue;
+      dust.life -= dt;
+      dust.mesh.position.y += dust.riseSpeed * dt;
+      dust.mesh.scaling.x += dt * 1.5;
+      dust.mesh.scaling.y += dt * 0.55;
+      dust.mesh.scaling.z += dt * 1.5;
+      dust.material.alpha = 0.22 * Math.max(0, dust.life / dust.maxLife);
+      if (dust.life <= 0) {
+        dust.active = false;
+        dust.mesh.setEnabled(false);
+        dust.material.alpha = 0.22;
+      }
+    }
   }
 
   public dispose(): void {
     this.bodies.forEach(({ mesh }) => mesh.dispose(false, false));
+    this.dustBodies.forEach(({ mesh, material }) => {
+      mesh.dispose(false, false);
+      material.dispose();
+    });
     this.bodies.length = 0;
+    this.dustBodies.length = 0;
     this.material.dispose();
+  }
+
+  private spawnDust(position: Vector3, force: number): void {
+    let spawned = 0;
+    for (const dust of this.dustBodies) {
+      if (dust.active || spawned >= 2) continue;
+      dust.mesh.position.copyFrom(position);
+      dust.mesh.position.y = Math.max(0.15, position.y + 0.25);
+      dust.mesh.scaling.set(0.45 + force * 0.035, 0.2 + force * 0.012, 0.45 + force * 0.035);
+      dust.life = dust.maxLife = 0.65 + Math.min(0.4, force * 0.035);
+      dust.riseSpeed = 0.35 + force * 0.08;
+      dust.material.alpha = 0.22;
+      dust.active = true;
+      dust.mesh.setEnabled(true);
+      spawned++;
+    }
   }
 }
