@@ -147,6 +147,11 @@ export class EnemyGLBRig {
     return true;
   }
 
+  /** Exposes the active imported clip for browser QA and animation diagnostics. */
+  getActiveState(): EnemyAnimationState | null {
+    return this.activeState;
+  }
+
   stop(): void {
     this.activeGroup?.stop();
     this.activeGroup = null;
