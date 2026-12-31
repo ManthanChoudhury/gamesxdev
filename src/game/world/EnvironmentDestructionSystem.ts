@@ -38,11 +38,19 @@ export class EnvironmentDestructionSystem {
 
   constructor(
     scene: Scene,
-    _biome: string,
+    biome: string,
     quality: 'high' | 'balanced' | 'performance',
     accent: Color3
   ) {
-    this.debris = new EnvironmentDebrisSystem(scene, quality, accent);
+    const debrisColor =
+      biome === 'desert' ? Color3.FromHexString('#b98b55') :
+      biome === 'frozen' ? Color3.FromHexString('#a8e6f2') :
+      biome === 'fortress' ? Color3.FromHexString('#4b3130') :
+      biome === 'galactic' ? Color3.FromHexString('#7dd3fc') :
+      biome === 'final' ? Color3.FromHexString('#a78bfa') :
+      Color3.FromHexString('#64748b');
+    this.debris = new EnvironmentDebrisSystem(scene, quality, debrisColor);
+    this.debris.setAccent(accent);
   }
 
   public register(options: DestructibleStructureOptions): DestructibleStructure {
