@@ -175,7 +175,7 @@ export class EnvironmentDebrisSystem {
       if (dust.active || spawned >= 2) continue;
       dust.mesh.position.copyFrom(position);
       dust.mesh.position.y = Math.max(0.15, position.y + 0.25);
-      const spread = 0.45 + force * (this.this.biome === 'desert' ? 0.055 : 0.035);
+      const spread = 0.45 + force * (this.biome === 'desert' ? 0.055 : 0.035);
       const height = this.biome === 'desert' ? 0.12 + force * 0.006 : this.biome === 'frozen' ? 0.42 + force * 0.018 : 0.2 + force * 0.012;
       dust.mesh.scaling.set(spread, height, spread);
       dust.life = dust.maxLife =
