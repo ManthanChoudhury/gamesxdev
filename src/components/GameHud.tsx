@@ -420,6 +420,11 @@ export function GameHud({
           <div className="panel modal-card" style={{ borderColor: 'rgba(34,197,94,0.55)' }}>
             <div className="eyebrow" style={{ color: '#22c55e' }}>Shadow Legion Repelled</div>
             <h2 className="font-display" style={{ fontSize: '2rem', fontWeight: 900 }}>VICTORY</h2>
+            {hud.lastRewards.rank && (
+              <div className="font-display" style={{ textAlign: 'center', fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.18em', color: hud.lastRewards.rank === 'S' ? '#fde047' : hud.lastRewards.rank === 'A' ? '#86efac' : '#93c5fd' }}>
+                MISSION RANK · {hud.lastRewards.rank}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem' }}>
               {[1, 2, 3].map((s) => (
                 <Star
@@ -444,6 +449,17 @@ export function GameHud({
                 <div className="font-display" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>+{hud.lastRewards.cores}</div>
               </div>
             </div>
+            {(hud.lastRewards.bonusCores ?? 0) > 0 && (
+              <div style={{ textAlign: 'center', color: '#fbbf24', fontSize: '0.82rem' }}>
+                Includes +{hud.lastRewards.bonusCores} bonus cores from challenges, achievements and boss rewards.
+              </div>
+            )}
+            {(hud.lastRewards.unlockedAchievements?.length ?? 0) > 0 && (
+              <div className="panel" style={{ padding: '0.65rem 0.8rem', borderColor: 'rgba(250,204,21,0.35)' }}>
+                <div className="font-display" style={{ color: '#fde047', fontSize: '0.72rem', letterSpacing: '0.14em', marginBottom: '0.3rem' }}>ACHIEVEMENTS UNLOCKED</div>
+                <div style={{ color: '#e2e8f0', fontSize: '0.86rem' }}>{hud.lastRewards.unlockedAchievements?.join(' · ')}</div>
+              </div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               {hud.lastRewards.nextLevel && (
                 <button id="btn-next-level" className="btn-primary" onClick={() => onNextLevel(hud.lastRewards!.nextLevel!)}>
