@@ -22,7 +22,7 @@ import {
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
 import { getAchievementById, getNewAchievements } from './progression/AchievementManager';
 import { getDifficultyTuning, type DifficultyId } from './progression/DifficultyManager';
-import { evaluateMission, getNewlyCompletedChallenges } from './progression/MissionProgression';
+import { evaluateMission, getNewlyCompletedChallenges, hasMandatoryBeaconObjective } from './progression/MissionProgression';
 import { RED_RANGER } from './data/rangers';
 import {
   assignAttackTokens,
@@ -991,6 +991,7 @@ export class GameEngine {
         this.sound.playBeacon();
         this.vfx.pillar(b.position, '#22c55e', 2.0, 22, 0.7);
         this.showBanner('BEACON SYNCHRONIZED', '+35 Energy · +25 HP · Zord Charge Boost', '#22c55e');
+        this.checkWaveClear();
         return;
       }
     }
@@ -1676,6 +1677,15 @@ export class GameEngine {
 
   private checkWaveClear() {
     if (this.enemies.length > 0) return;
+    if (
+      hasMandatoryBeaconObjective(this.levelSpec) &&
+      this.missionBeaconsRequired > 0 &&
+      this.missionBeaconsActivated < this.missionBeaconsRequired
+    ) {
+      const remaining = this.missionBeaconsRequired - this.missionBeaconsActivated;
+      this.showBanner('RELAY OBJECTIVE INCOMPLETE', `${remaining} energy relay(s) still require synchronization.`, '#38bdf8');
+      return;
+    }
     if (this.waveIndex + 1 < this.levelSpec.waves.length) {
       this.spawnWave(this.waveIndex + 1);
     } else {
