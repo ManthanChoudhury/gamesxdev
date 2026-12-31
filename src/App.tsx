@@ -27,7 +27,21 @@ export function App() {
       }
     });
     engineRef.current = game;
+
+    // Browser QA only: expose a read-only handle in Vite development mode so
+    // Playwright can verify actual Babylon scene/model/animation state.
+    type QaWindow = Window & {
+      __RISE_OF_THE_ZORDS_QA__?: { getGame: () => GameEngine };
+    };
+    const qaWindow = window as QaWindow;
+    if (import.meta.env.DEV) {
+      qaWindow.__RISE_OF_THE_ZORDS_QA__ = { getGame: () => game };
+    }
+
     return () => {
+      if (qaWindow.__RISE_OF_THE_ZORDS_QA__?.getGame() === game) {
+        delete qaWindow.__RISE_OF_THE_ZORDS_QA__;
+      }
       game.dispose();
       engineRef.current = null;
     };

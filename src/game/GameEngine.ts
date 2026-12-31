@@ -1213,6 +1213,7 @@ export class GameEngine {
       this.attackIsHeavy = true;
       this.attackDuration = aSpec.duration;
       this.attackTimer = aSpec.duration;
+      if (this.rangerRig instanceof RedRangerGlbRig) this.rangerRig.playClip('HeavyAttack', false, 1.18, true);
       this.cooldowns.attack = aSpec.cooldown;
       if (this.playerPos.y > 0.8) {
         this.playerVel.y = -36;
@@ -1257,6 +1258,14 @@ export class GameEngine {
     this.attackIsHeavy = spec.isHeavyAnim;
     this.attackDuration = spec.duration;
     this.attackTimer = spec.duration;
+    if (this.rangerRig instanceof RedRangerGlbRig) {
+      const attackClip = moveKind === 'finisher' ? 'SwordFinisher'
+        : moveKind === 'heavy' || moveKind === 'charged' || moveKind === 'sprint' ? 'HeavyAttack'
+          : moveKind === 'light2' ? 'LightAttack2'
+            : moveKind === 'light3' ? 'LightAttack3' : 'LightAttack1';
+      const attackSpeed = attackClip === 'HeavyAttack' ? 1.18 : attackClip === 'LightAttack2' ? 1.35 : attackClip === 'LightAttack3' ? 1.28 : 1.32;
+      this.rangerRig.playClip(attackClip, false, attackSpeed, true);
+    }
     this.cooldowns.attack = spec.cooldown;
     if (moveKind === 'heavy' || moveKind === 'charged') {
       this.cooldowns.heavy = moveKind === 'charged' ? spec.cooldown : this.maxCooldowns.heavy;
@@ -1327,6 +1336,7 @@ export class GameEngine {
     this.sound.playSpecial();
     this.shakeIntensity = spec.shake;
     this.specialTimer = spec.duration;
+    if (this.rangerRig instanceof RedRangerGlbRig) this.rangerRig.playClip('SpecialAttack', false, 1.15, true);
     this.showBanner('INFERNO WAVE', 'Guard-breaking triple blazing volley!', color);
 
     if (!this.isZordActive && !this.isMegazordActive) {
@@ -1381,6 +1391,7 @@ export class GameEngine {
     const color = ARMOR_TRIMS[this.armorTrim].accent;
     this.sound.playUltimate();
     this.ultimateTimer = spec.duration;
+    if (this.rangerRig instanceof RedRangerGlbRig) this.rangerRig.playClip('UltimateAttack', false, 1.08, true);
     this.impactFlashTimer = 0.16;
     this.speedLinesTimer = 0.65;
     this.showBanner(
@@ -1495,6 +1506,7 @@ export class GameEngine {
           const origin = hasSocket
             ? this._tmpWeaponPos.clone()
             : this.playerPos.add(new Vector3(0, 1.5, 0)).add(dir.scale(1.6));
+          this.vfx.sparkBurst(origin, s.color, 5);
           this.spawnProjectile(origin, dir.scale(29), true, Math.round(s.dmg * 1.15), s.color, 1.25);
         });
         this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 6.8, 0.35);
@@ -1516,10 +1528,14 @@ export class GameEngine {
   private spawnProjectile(pos: Vector3, vel: Vector3, fromPlayer: boolean, damage: number, color: string, life = 1.4) {
     const sphere = MeshBuilder.CreateSphere('proj', { diameter: fromPlayer ? 0.52 : 0.46, segments: 8 }, this.scene);
     sphere.position = pos.clone();
+    const horizontalSpeed = Math.hypot(vel.x, vel.z);
+    sphere.scaling.set(0.72, 0.72, 1.9);
+    sphere.rotation.y = Math.atan2(vel.x, vel.z);
+    sphere.rotation.x = -Math.atan2(vel.y, horizontalSpeed);
     const mat = new StandardMaterial('proj_mat', this.scene);
     const c = Color3.FromHexString(color);
     mat.diffuseColor = c;
-    mat.emissiveColor = c.scale(2.5);
+    mat.emissiveColor = c.scale(3.1);
     mat.disableLighting = true;
     sphere.material = mat;
     this.projectiles.push({ mesh: sphere, position: pos.clone(), velocity: vel, fromPlayer, damage, color, life });
@@ -2241,7 +2257,8 @@ export class GameEngine {
     }));
 
     for (const e of this.enemies) {
-      // Decay hit flash
+      // Decay hit flash and the short-lived ranged-fire animation window.
+      e.shotTimer = Math.max(0, e.shotTimer - dt);
       if (e.hurtTimer > 0) {
         e.hurtTimer = Math.max(0, e.hurtTimer - dt);
         if (e.hurtTimer <= 0) e.hitFlashMat.baseColor = e.baseColor;
@@ -2364,16 +2381,6 @@ export class GameEngine {
       toPlayer.y = 0;
       const dist = toPlayer.length();
       const dir = dist > 0.01 ? toPlayer.scale(1 / dist) : new Vector3(0, 0, 1);
-      if (e.glbRig) {
-        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
-        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
-          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
-        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
-          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
-        } else {
-          e.glbRig.play('idle');
-        }
-      }
       const targetYaw = Math.atan2(dir.x, dir.z);
 
       // Shield guardians turn more deliberately so flanking dashes reward the player
@@ -2406,15 +2413,21 @@ export class GameEngine {
             const aimTarget = this.playerPos.add(new Vector3(0, 1.4, 0));
             const fireOrigin = new Vector3(e.position.x, fireY, e.position.z).add(dir.scale(1.0));
             const aimDir = aimTarget.subtract(fireOrigin).normalize();
+            const shotColor = e.kind === 'flyer' ? '#22d3ee' : '#f97316';
+            e.shotTimer = 0.62;
+            e.glbRig?.play('shoot', false, 1.08);
+            this.vfx.sparkBurst(fireOrigin, shotColor, 7);
             this.spawnProjectile(
               fireOrigin,
               aimDir.scale(e.kind === 'flyer' ? 20 : 18),
               false,
               e.damage,
-              e.kind === 'flyer' ? '#22d3ee' : '#f97316',
+              shotColor,
               2.3
             );
           } else if (e.kind === 'specialist') {
+            e.shotTimer = 0.62;
+            e.glbRig?.play('shoot', false, 1.0);
             // Plasma Adept summons a telegraphed AoE hazard zone at the player's feet
             this.spawnHazardZone(this.playerPos.clone(), 4.2, e.damage, 1.25);
             this.vfx.shockwave(new Vector3(e.position.x, e.hoverHeight + 1.2, e.position.z), '#c084fc', 3.4, 0.28, 0.22);
@@ -2532,6 +2545,20 @@ export class GameEngine {
               : e.attackRange + 0.9;
         if (hasToken && e.vulnerableTimer <= 0 && dist <= engageMax && e.attackCooldown <= 0) {
           e.windupTimer = e.windupDuration * (e.isBossTier && e.phase >= 3 ? 0.8 : 1.0);
+        }
+      }
+
+      // Select the final pose after wind-up resolution so a ranged fire event
+      // can replace the attack anticipation pose in this same update tick.
+      if (e.glbRig) {
+        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
+        else if (e.shotTimer > 0) e.glbRig.play('shoot', false, 1.08);
+        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
+          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
+        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
+          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
+        } else {
+          e.glbRig.play('idle');
         }
       }
 

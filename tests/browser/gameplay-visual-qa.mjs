@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const root = process.cwd();
+const screenshotsDir = path.join(root, 'artifacts', 'screenshots');
+const videoDir = path.join(root, 'artifacts', 'video');
+await fs.mkdir(screenshotsDir, { recursive: true });
+await fs.mkdir(videoDir, { recursive: true });
+
+const browser = await chromium.launch({
+  headless: true,
+  args: [
+    '--enable-webgl',
+    '--ignore-gpu-blocklist',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--disable-dev-shm-usage',
+  ],
+});
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  recordVideo: { dir: videoDir, size: { width: 1440, height: 900 } },
+});
+const page = await context.newPage();
+const pageErrors = [];
+const modelResponses = new Map();
+page.on('pageerror', (error) => pageErrors.push(error.message));
+page.on('response', (response) => {
+  const match = response.url().match(/\/models\/enemies\/([^/?]+\.glb)(?:\?|$)/i);
+  if (match) modelResponses.set(match[1].replace(/\.glb$/i, ''), response.status());
+});
+
+const qa = {
+  viewport: { width: 1440, height: 900 },
+  level: 6,
+  expectedEnemyKinds: ['brute', 'blaster', 'flyer'],
+  modelLoads: {},
+  playerClips: [],
+  rangedFire: null,
+};
+
+try {
+  await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
+  await page.locator('#btn-launch-mission').waitFor({ state: 'visible', timeout: 20000 });
+  await page.screenshot({ path: path.join(screenshotsDir, '01-title-screen.png'), fullPage: true });
+
+  // Level 6 is the first encounter containing a Brute, Blasters and a Flyer.
+  await page.locator('#btn-open-missions').click();
+  await page.locator('#btn-world-desert').click();
+  await page.locator('#btn-start-level-6').click();
+
+  await page.waitForFunction(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    return Boolean(game && game.phase === 'playing' && game.enemies?.length);
+  }, { timeout: 20000 });
+
+  // Wait for the actual Babylon GLB rigs to attach, not merely for HTTP requests.
+  await page.waitForFunction((kinds) => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    if (!game?.rangerRig?.isLoaded?.()) return false;
+    return kinds.every((kind) => game.enemies.some(
+      (enemy) => enemy.kind === kind && enemy.glbRig?.importedMeshes?.length > 0
+    ));
+  }, qa.expectedEnemyKinds, { timeout: 30000 });
+
+  qa.modelLoads = await page.evaluate((kinds) => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    return Object.fromEntries(kinds.map((kind) => {
+      const enemy = game.enemies.find((entry) => entry.kind === kind && entry.glbRig);
+      const placeholders = enemy.root.getChildMeshes(false).filter((mesh) =>
+        /^(ebody_|ehead_|evisor_|earm|eleg)/.test(mesh.name)
+      );
+      return [kind, {
+        importedMeshCount: enemy.glbRig.importedMeshes.length,
+        enabledImportedMeshCount: enemy.glbRig.importedMeshes.filter((mesh) => mesh.isEnabled()).length,
+        placeholderCount: placeholders.length,
+        hiddenPlaceholderCount: placeholders.filter((mesh) => !mesh.isEnabled()).length,
+        animations: enemy.glbRig.animationGroups.map((group) => group.name),
+      }];
+    }));
+  }, qa.expectedEnemyKinds);
+
+  for (const kind of qa.expectedEnemyKinds) {
+    assert.ok(qa.modelLoads[kind].importedMeshCount > 0, `${kind}: GLB rig has no meshes`);
+    assert.ok(qa.modelLoads[kind].enabledImportedMeshCount > 0, `${kind}: GLB meshes are not enabled`);
+    assert.ok(
+      qa.modelLoads[kind].placeholderCount === qa.modelLoads[kind].hiddenPlaceholderCount,
+      `${kind}: procedural block placeholders remain visible`
+    );
+    assert.equal(modelResponses.get(kind), 200, `${kind}.glb did not return HTTP 200`);
+  }
+
+  // Stage a camera-facing formation so the screenshots judge silhouettes rather than
+  // distant perimeter spawns. The models and animation groups remain the actual loaded GLBs.
+  qa.visualFormation = await page.evaluate((kinds) => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const xPositions = [-3.2, 0, 3.2];
+    const zPosition = 7.5;
+    const chosen = kinds.map((kind) => game.enemies.find((entry) => entry.kind === kind && entry.glbRig));
+    for (const enemy of game.enemies) {
+      if (!chosen.includes(enemy)) {
+        enemy.root.setEnabled(false);
+        continue;
+      }
+      const index = kinds.indexOf(enemy.kind);
+      const x = xPositions[index];
+      enemy.root.setEnabled(true);
+      enemy.position.set(x, enemy.hoverHeight, zPosition);
+      enemy.velocity.set(0, 0, 0);
+      enemy.yaw = Math.atan2(-x, -zPosition);
+      enemy.windupTimer = 0;
+      enemy.attackMotionTimer = 0;
+      enemy.shotTimer = 0;
+      enemy.attackCooldown = 8;
+      enemy.root.position.set(x, enemy.hoverHeight, zPosition);
+      enemy.root.rotation.y = enemy.yaw;
+    }
+    game.playerPos.set(0, 0, 0);
+    game.playerYaw = 0;
+    game.camYaw = 0;
+    return chosen.map((enemy) => ({ kind: enemy.kind, x: enemy.position.x, z: enemy.position.z }));
+  }, qa.expectedEnemyKinds);
+
+  await page.waitForTimeout(650);
+  await page.screenshot({ path: path.join(screenshotsDir, '02-desert-enemy-encounter.png'), fullPage: true });
+
+  // Trigger combat through the actual HUD buttons, then verify the selected GLB clip.
+  await page.locator('.hotbar .ability-btn').filter({ hasText: 'COMBO' }).click();
+  await page.waitForFunction(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    return game?.rangerRig?.getCurrentClip?.().startsWith('LightAttack');
+  }, { timeout: 5000 });
+  qa.playerClips.push(await page.evaluate(() => window.__RISE_OF_THE_ZORDS_QA__.getGame().rangerRig.getCurrentClip()));
+  await page.screenshot({ path: path.join(screenshotsDir, '03-red-ranger-light-combo.png'), fullPage: true });
+
+  await page.locator('.hotbar .ability-btn').filter({ hasText: 'HEAVY' }).click();
+  await page.waitForFunction(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    return game?.rangerRig?.getCurrentClip?.() === 'HeavyAttack';
+  }, { timeout: 5000 });
+  qa.playerClips.push(await page.evaluate(() => window.__RISE_OF_THE_ZORDS_QA__.getGame().rangerRig.getCurrentClip()));
+  await page.screenshot({ path: path.join(screenshotsDir, '04-red-ranger-heavy-attack.png'), fullPage: true });
+
+  // Drive one real blaster wind-up through the same updateEnemies firing branch.
+  // This removes timing randomness while still exercising projectile creation and the rig state.
+  qa.rangedFire = await page.evaluate(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const enemy = game.enemies.find((entry) => entry.kind === 'blaster' && entry.glbRig);
+    if (!enemy) throw new Error('No loaded Blaster enemy found');
+    // The staged light/heavy demo can legitimately hit and stagger the nearby Blaster.
+    // Clear those combat states so this ranged-fire assertion is deterministic.
+    enemy.staggerTimer = 0;
+    enemy.hurtTimer = 0;
+    enemy.poise = enemy.maxPoise;
+    enemy.velocity.set(0, 0, 0);
+    enemy.attackMotionTimer = 0;
+    enemy.phaseTransitionTimer = 0;
+    enemy.shotTimer = 0;
+    enemy.windupTimer = 0.015;
+    enemy.attackCooldown = 0;
+    const projectileCountBefore = game.projectiles.length;
+    game.updateEnemies(0.02);
+    return {
+      animationState: enemy.glbRig.getActiveState(),
+      shotTimer: enemy.shotTimer,
+      projectileCountBefore,
+      projectileCountAfter: game.projectiles.length,
+    };
+  });
+  assert.equal(qa.rangedFire.animationState, 'shoot', 'Blaster did not enter shoot animation');
+  assert.ok(qa.rangedFire.shotTimer > 0, 'Blaster shoot animation window was not set');
+  assert.ok(qa.rangedFire.projectileCountAfter > qa.rangedFire.projectileCountBefore, 'Blaster did not spawn a projectile');
+
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(screenshotsDir, '05-blaster-shooting.png'), fullPage: true });
+
+  qa.modelResponses = Object.fromEntries(modelResponses);
+  qa.pageErrors = pageErrors;
+  await fs.writeFile(path.join(root, 'artifacts', 'gameplay-visual-qa.json'), JSON.stringify(qa, null, 2) + '\n');
+
+  assert.deepEqual(pageErrors, [], `Browser page errors: ${pageErrors.join('; ')}`);
+  console.log(JSON.stringify({ status: 'passed', ...qa }, null, 2));
+} finally {
+  await context.close();
+  await browser.close();
+}

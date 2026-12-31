@@ -1,0 +1,73 @@
+name: Browser Visual QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/models/enemies/**'
+      - 'tests/browser/**'
+      - '.github/workflows/browser-visual-qa.yml'
+  push:
+    branches: [feature/anime-enemy-combat-polish]
+    paths:
+      - 'src/**'
+      - 'public/models/enemies/**'
+      - 'tests/browser/**'
+      - '.github/workflows/browser-visual-qa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-visual-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-visual-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install application dependencies
+        run: npm ci
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Start Vite development server
+        run: |
+          mkdir -p artifacts
+          npm run dev -- --host 127.0.0.1 --port 4173 > artifacts/vite.log 2>&1 &
+          echo $! > artifacts/vite.pid
+          for attempt in {1..40}; do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              echo "Vite server is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat artifacts/vite.log
+          exit 1
+
+      - name: Run gameplay visual smoke test
+        run: node tests/browser/gameplay-visual-qa.mjs
+
+      - name: Upload screenshots, video and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rise-of-the-zords-browser-visual-qa
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14

@@ -12,6 +12,7 @@ export type EnemyAnimationState =
   | 'walk'
   | 'run'
   | 'attack'
+  | 'shoot'
   | 'heavyAttack'
   | 'hit'
   | 'stagger'
@@ -24,6 +25,7 @@ const ANIMATION_ALIASES: Record<EnemyAnimationState, string[]> = {
   walk: ['walk', 'walking', 'move'],
   run: ['run', 'running', 'sprint'],
   attack: ['attack', 'light_attack', 'melee'],
+  shoot: ['shoot', 'ranged_attack', 'fire', 'cast'],
   heavyAttack: ['heavy_attack', 'power_attack', 'slam'],
   hit: ['hit', 'hit_reaction', 'flinch'],
   stagger: ['stagger', 'stunned', 'guard_break'],
@@ -143,6 +145,11 @@ export class EnemyGLBRig {
     this.activeGroup = next;
     this.activeState = state;
     return true;
+  }
+
+  /** Exposes the active imported clip for browser QA and animation diagnostics. */
+  getActiveState(): EnemyAnimationState | null {
+    return this.activeState;
   }
 
   stop(): void {
