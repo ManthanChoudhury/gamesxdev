@@ -64,6 +64,7 @@ import {
 import type { GraphicsQuality } from './vfx/AnimeStyle';
 import { VfxManager } from './vfx/VfxManager';
 import { buildEnvironment, type EnvironmentHandle } from './world/EnvironmentBuilder';
+import type { EnvironmentDamageCategory } from './world/EnvironmentDestructionSystem';
 
 export class GameEngine {
   private canvas: HTMLCanvasElement;
@@ -1069,7 +1070,7 @@ export class GameEngine {
     this.vfx.shockwave(this.playerPos, trimAccent, 8 + nextTier * 2, 0.65, 0.4);
     this.shakeIntensity = 0.25 + nextTier * 0.08;
     this.showBanner(`${TRANSFORMATION_NAMES[nextTier]} MODE!`, 'Red Ranger power escalated', trimAccent);
-    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 20 * nextTier, true, 48, true);
+    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 20 * nextTier, true, 48, true, undefined, 'special', false);
   }
 
   private trySummonZord() {
@@ -1098,7 +1099,7 @@ export class GameEngine {
     this.vfx.shockwave(this.playerPos, RED_RANGER.zord.emissiveColor, 16, 0.85, 0.55);
     this.shakeIntensity = 0.75;
     this.showBanner(`${RED_RANGER.zord.name.toUpperCase()} ONLINE!`, `${RED_RANGER.zord.weaponName} engaged`, RED_RANGER.zord.emissiveColor);
-    this.damageEnemiesInRadius(this.playerPos, 14, 105, true, 90, true);
+    this.damageEnemiesInRadius(this.playerPos, 14, 105, true, 90, true, undefined, 'zord');
   }
 
   private tryCombineMegazord() {
@@ -1133,7 +1134,7 @@ export class GameEngine {
     this.shakeIntensity = 1.1;
     this.hp = Math.min(this.maxHp, this.hp + 55);
     this.showBanner('MEGAZORD OVERDRIVE!', 'Colossal Power Sword Armed!', '#fef08a');
-    this.damageEnemiesInRadius(this.playerPos, 18, 160, true, 120, true);
+    this.damageEnemiesInRadius(this.playerPos, 18, 160, true, 120, true, undefined, 'megazord');
   }
 
   private tryAttack(input: 'light' | 'heavy' | 'charged') {
@@ -1167,7 +1168,9 @@ export class GameEngine {
         Math.round((isHeavyInput ? 210 : 120 + this.comboStep * 26) * this.heroStats.damageMult),
         isHeavyInput || this.comboStep === 2,
         isHeavyInput ? 95 : 44,
-        true
+        true,
+        undefined,
+        'megazord'
       );
       return;
     }
@@ -1189,7 +1192,7 @@ export class GameEngine {
       if (isHeavyInput) {
         const stompPos = this.playerPos.add(forward.scale(5));
         this.vfx.shockwave(stompPos, RED_RANGER.zord.emissiveColor, 11, 0.5, 0.4);
-        this.damageEnemiesInRadius(stompPos, 11, Math.round(125 * this.heroStats.damageMult), true, 80, true);
+        this.damageEnemiesInRadius(stompPos, 11, Math.round(125 * this.heroStats.damageMult), true, 80, true, undefined, 'zord');
       } else {
         this.spawnProjectile(
           this.playerPos.add(new Vector3(0, 3.4, 0)).add(forward.scale(3)),
@@ -1409,7 +1412,7 @@ export class GameEngine {
     this.vfx.pillar(this.playerPos, color, 5.4, 44, 1.2);
     this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
     this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, color, this.isMegazordActive ? 12 : 7);
-    this.damageEnemiesInRadius(this.playerPos, 22, dmg, true, spec.poiseDamage, true);
+    this.damageEnemiesInRadius(this.playerPos, 22, dmg, true, spec.poiseDamage, true, undefined, this.isMegazordActive ? 'megazord' : 'ultimate');
     this.enemies.forEach((e) => {
       this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), color, 0.95, 0.48);
     });
@@ -1420,7 +1423,7 @@ export class GameEngine {
     this.shakeIntensity = 0.42;
     this.vfx.shockwave(this.playerPos, color, 9, 0.45, 0.4);
     this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, color, 5.2);
-    this.damageEnemiesInRadius(this.playerPos, 9, dmg, true, RED_ATTACK_SPECS.aerial.poiseDamage, true);
+    this.damageEnemiesInRadius(this.playerPos, 9, dmg, true, RED_ATTACK_SPECS.aerial.poiseDamage, true, undefined, 'aerial');
     this.addFloatingText(this.playerPos.add(new Vector3(0, 2.8, 0)), 'AERIAL SLAM!', color, true);
   }
 
@@ -1452,7 +1455,7 @@ export class GameEngine {
         if (s.moveKind === 'sprint') {
           this.addFloatingText(this.playerPos.add(new Vector3(0, 2.6, 0)), 'BLITZ SLASH!', s.color, true);
         }
-        const hitAny = this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, s.knockback, s.poiseDamage, s.breaksShield, s.hitEnemyIds);
+        const hitAny = this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, s.knockback, s.poiseDamage, s.breaksShield, s.hitEnemyIds, s.moveKind === 'sprint' ? 'heavy' : 'light');
         if (hitAny && s.hitstopSec > 0) {
           this.hitstopTimer = Math.max(this.hitstopTimer, s.hitstopSec);
           this.shakeIntensity = Math.max(this.shakeIntensity, s.shake);
@@ -1471,7 +1474,7 @@ export class GameEngine {
           this.addFloatingText(this.playerPos.add(new Vector3(0, 2.9, 0)), 'FLARE BREAK!', '#fde047', true);
         }
         this.shakeIntensity = Math.max(this.shakeIntensity, s.shake);
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds);
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'heavy');
       } else if (s.moveKind === 'finisher') {
         this.sound.playUltimate();
         this.impactFlashTimer = 0.15;
@@ -1482,7 +1485,7 @@ export class GameEngine {
         if (hasSocket) {
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fef08a', 10);
         }
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds);
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'ultimate');
         this.energy = Math.min(this.maxEnergy, this.energy + RED_ATTACK_SPECS.finisher.energyGainOnHit);
         this.addFloatingText(this.playerPos.add(new Vector3(0, 3.0, 0)), 'SWORD FINISHER!', '#fde047', true);
       } else if (s.moveKind === 'special') {
@@ -1496,13 +1499,13 @@ export class GameEngine {
         });
         this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 6.8, 0.35);
         this.shakeIntensity = s.shake;
-        this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.7), true, s.poiseDamage, true, s.hitEnemyIds);
+        this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.7), true, s.poiseDamage, true, s.hitEnemyIds, 'special');
       } else if (s.moveKind === 'ultimate') {
         this.shakeIntensity = s.shake;
         this.vfx.pillar(this.playerPos, s.color, 5.4, 44, 1.2);
         this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
         this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, 7);
-        this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds);
+        this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'ultimate');
         this.enemies.forEach((e) => {
           this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), s.color, 0.95, 0.48);
         });
@@ -1529,8 +1532,11 @@ export class GameEngine {
     knockback: boolean,
     poiseDamage = 24,
     breaksShield = false,
-    alreadyHit?: Set<number>
+    alreadyHit?: Set<number>,
+    category: EnvironmentDamageCategory = 'light',
+    affectEnvironment = true
   ): boolean {
+    if (affectEnvironment) this.env?.damage(center, radius, amount, category);
     let hitAny = false;
     // Also shatter destructible Energon crates inside the arena!
     if (this.env) {
@@ -1544,6 +1550,7 @@ export class GameEngine {
             c.alive = false;
             c.mesh.setEnabled(false);
             this.vfx.explosion(c.position, '#38bdf8', 3.4, 0.36);
+            this.env?.impact(c.position, 2.8, 1.15);
             this.score += 100;
             this.spawnOrb(new Vector3(c.position.x, 0, c.position.z), Math.random() < 0.45 ? 'energy' : Math.random() < 0.7 ? 'heal' : 'zord');
           }
@@ -1653,6 +1660,8 @@ export class GameEngine {
     const zMult = this.heroStats.zordChargeMult;
     this.zordCharge = Math.min(100, this.zordCharge + (e.isBossTier ? 4.8 : 3.4) * zMult);
     this.megazordCharge = Math.min(100, this.megazordCharge + (e.isBossTier ? 4.5 : 2.8) * zMult);
+
+    this.env?.impact(e.position, Math.min(5.2, 1.35 + amount * 0.018), crit || isStaggered || isVulnerable ? 1.35 : 0.85);
 
     if (crit && !e.isBossTier && !guard.blocked) {
       const push = e.position.subtract(this.playerPos);
@@ -1841,6 +1850,7 @@ export class GameEngine {
     this.damageTaken += finalDmg;
 
     this.hp = Math.max(0, this.hp - finalDmg);
+    this.env?.impact(this.playerPos, 1.8 + finalDmg * 0.035, rawAmount >= 22 ? 1.25 : 0.7);
     this.hurtTimer = 0.24;
     if (rawAmount >= 22 && !this.isZordActive && !this.isMegazordActive) {
       this.knockbackTimer = 0.42;
@@ -2016,7 +2026,7 @@ export class GameEngine {
         this.vfx.pillar(this.playerPos, accent, 2.5 + this.tier * 0.5, 32, 0.85);
         this.vfx.shockwave(this.playerPos, accent, 8 + this.tier * 2, 0.65, 0.4);
         this.shakeIntensity = 0.28 + this.tier * 0.08;
-        this.damageEnemiesInRadius(this.playerPos, 6 + this.tier * 2, 18 * this.tier, true, 40, true);
+        this.damageEnemiesInRadius(this.playerPos, 6 + this.tier * 2, 18 * this.tier, true, 40, true, undefined, 'special');
       }
       if (this.morphTimer <= 0 && this.phase === 'morphing') this.phase = 'playing';
     }
@@ -2469,6 +2479,8 @@ export class GameEngine {
             } else {
               // slam
               this.vfx.shockwave(e.position, '#ef4444', e.attackRange * 1.15, 0.46, 0.38);
+              this.env?.impact(e.position, Math.min(7.5, e.attackRange * 0.62), 1.55);
+              this.env?.damage(e.position, e.attackRange * 0.62, e.damage, 'boss');
               this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
               if (dist <= e.attackRange + (this.isMegazordActive ? 2.4 : 1.1)) {
                 this.damagePlayer(e.damage);
@@ -2486,6 +2498,7 @@ export class GameEngine {
                     ? '#38bdf8'
                     : '#f97316';
             this.vfx.shockwave(e.position, shockHex, e.attackRange * 0.92, 0.35, 0.25);
+            this.env?.damage(e.position, e.attackRange * 0.72, e.damage, 'enemy');
             if (dist <= e.attackRange + (this.isMegazordActive ? 2.2 : 1.0)) {
               this.damagePlayer(e.enraged ? Math.round(e.damage * 1.25) : e.damage);
             }
@@ -2551,6 +2564,7 @@ export class GameEngine {
           const e = this.enemies[j];
           if (Vector3.Distance(new Vector3(p.position.x, 0, p.position.z), new Vector3(e.position.x, 0, e.position.z)) < e.radius + 1.2) {
             this.applyDamageToEnemy(e, j, p.damage, false);
+            this.env?.damage(p.position, 1.8, p.damage, 'projectile');
             hit = true;
             break;
           }
