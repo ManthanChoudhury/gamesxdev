@@ -1,0 +1,67 @@
+name: Generate Enemy GLB Assets
+
+on:
+  push:
+    branches:
+      - feature/advanced-enemy-campaign-systems
+    paths:
+      - 'assets/blender/**'
+      - '.github/workflows/generate-enemy-assets.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: enemy-glb-generation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/advanced-enemy-campaign-systems
+          fetch-depth: 0
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender
+          blender --version
+
+      - name: Generate enemy GLB assets
+        run: blender --background --python assets/blender/build_enemy_assets.py
+
+      - name: Validate generated GLB files and manifest
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('public/models/enemies')
+          manifest = json.loads((root / 'manifest.json').read_text())
+          assets = manifest.get('assets', [])
+          assert len(assets) == 12, f'Expected 12 enemy assets, found {len(assets)}'
+          for asset in assets:
+              path = root / asset['file']
+              assert path.is_file(), f'Missing {path}'
+              data = path.read_bytes()
+              assert len(data) > 1024, f'GLB looks too small: {path}'
+              assert data[:4] == b'glTF', f'Invalid GLB magic: {path}'
+              assert len(asset.get('animations', [])) >= 8, f'Missing animation metadata: {path}'
+          print(f'Validated {len(assets)} GLB files')
+          PY
+
+      - name: Commit generated models to feature branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/models/enemies/*.glb public/models/enemies/manifest.json
+          if git diff --cached --quiet; then
+            echo 'No generated asset changes to commit.'
+            exit 0
+          fi
+          git commit -m 'assets: generate rigged enemy GLB models'
+          git push origin HEAD:feature/advanced-enemy-campaign-systems
