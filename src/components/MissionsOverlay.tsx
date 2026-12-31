@@ -2,14 +2,18 @@ import { useState } from 'react';
 import { ArrowLeft, Lock, Play, Star, Zap, Crown } from 'lucide-react';
 import { CAMPAIGN_LEVELS, WORLDS } from '../game/data/campaign';
 import type { SaveData, WorldId } from '../game/types';
+import { DIFFICULTY_TUNING, type DifficultyId } from '../game/progression/DifficultyManager';
+import { getMissionChallenges } from '../game/progression/MissionProgression';
 
 interface MissionsOverlayProps {
   saveData: SaveData;
+  difficulty: DifficultyId;
+  onDifficultyChange: (difficulty: DifficultyId) => void;
   onStartLevel: (level: number) => void;
   onBack: () => void;
 }
 
-export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOverlayProps) {
+export function MissionsOverlay({ saveData, difficulty, onDifficultyChange, onStartLevel, onBack }: MissionsOverlayProps) {
   const [selectedWorld, setSelectedWorld] = useState<WorldId>('earth');
   const world = WORLDS.find((w) => w.id === selectedWorld)!;
   const levels = CAMPAIGN_LEVELS.filter((l) => l.worldId === selectedWorld);
@@ -30,7 +34,22 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label htmlFor="difficulty-select" style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', color: '#94a3b8', fontSize: '0.7rem', letterSpacing: '0.12em' }}>
+              DIFFICULTY
+              <select
+                id="difficulty-select"
+                value={difficulty}
+                onChange={(event) => onDifficultyChange(event.target.value as DifficultyId)}
+                className="btn-secondary"
+                style={{ minWidth: '145px', padding: '0.55rem 0.7rem', color: '#f8fafc', background: '#111827' }}
+              >
+                {Object.values(DIFFICULTY_TUNING).map((option) => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
               id="btn-quick-boss"
               className="btn-primary"
@@ -47,7 +66,12 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
             >
               <Zap size={15} /> Final Boss · Lv.30
             </button>
+            </div>
           </div>
+        </div>
+
+        <div className="panel" style={{ padding: '0.55rem 0.8rem', color: '#cbd5e1', fontSize: '0.82rem' }}>
+          {DIFFICULTY_TUNING[difficulty].description} · Reward multiplier ×{DIFFICULTY_TUNING[difficulty].rewardMultiplier.toFixed(2)}
         </div>
 
         <div className="world-tabs">
@@ -80,6 +104,11 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
           {levels.map((lvl) => {
             const unlocked = lvl.level <= saveData.unlockedLevel || lvl.level === 1;
             const completion = saveData.completedLevels[lvl.level];
+            const record = saveData.missionRecords[lvl.level];
+            const challenges = getMissionChallenges(lvl.level, {
+              isBossLevel: Boolean(lvl.isBossLevel),
+              hasBeacons: lvl.waves.some((wave) => (wave.beaconCount ?? 0) > 0),
+            });
             return (
               <div
                 key={lvl.level}
@@ -109,6 +138,16 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
                   <p style={{ fontSize: '0.9rem', color: '#cbd5e1', marginTop: '0.35rem', lineHeight: 1.35 }}>
                     {lvl.objective}
                   </p>
+                  <div style={{ marginTop: '0.55rem', display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                    {challenges.slice(0, 3).map((challenge) => {
+                      const completed = Boolean(record?.completedChallenges.includes(challenge.id));
+                      return (
+                        <span key={challenge.id} style={{ fontSize: '0.65rem', color: completed ? '#86efac' : '#94a3b8', border: `1px solid ${completed ? 'rgba(34,197,94,0.4)' : 'rgba(148,163,184,0.22)'}`, borderRadius: '999px', padding: '0.18rem 0.45rem' }}>
+                          {completed ? '✓ ' : '◇ '}{challenge.title}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -124,6 +163,7 @@ export function MissionsOverlay({ saveData, onStartLevel, onBack }: MissionsOver
                       ))}
                     </div>
                     <span style={{ fontSize: '0.82rem', color: '#94a3b8' }}>+{lvl.rewardXp} XP</span>
+                    {record && <span style={{ fontSize: '0.78rem', color: '#fde047', fontWeight: 800 }}>{record.rank} · {record.bestTimeSeconds.toFixed(0)}s</span>}
                   </div>
 
                   <button
