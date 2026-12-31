@@ -1,7 +1,7 @@
 import { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
@@ -113,7 +113,10 @@ export class EnemyGLBRig {
       (name) => `${name}_${kind}_${instanceId}`,
       true
     );
-    const meshes = entries.rootNodes.flatMap((rootNode) => rootNode.getChildMeshes(false));
+    const meshes = entries.rootNodes.flatMap((rootNode) => [
+      ...(rootNode instanceof AbstractMesh ? [rootNode] : []),
+      ...rootNode.getChildMeshes(false),
+    ]);
     const rig = new EnemyGLBRig(
       parent,
       kind,
