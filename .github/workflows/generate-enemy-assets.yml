@@ -50,7 +50,7 @@ jobs:
           assets = manifest.get('assets', [])
           expected = {
               'idle', 'walk', 'run', 'attack', 'heavy_attack',
-              'hit_reaction', 'stagger', 'block', 'dodge', 'death',
+              'hit_reaction', 'stagger', 'block', 'dodge', 'death', 'shoot',
           }
           assert len(assets) == 12, f'Expected 12 enemy assets, found {len(assets)}'
 
