@@ -73,6 +73,9 @@ export function sanitizeSaveData(raw: unknown): SaveData {
   const fresh: SaveData = {
     ...DEFAULT_SAVE,
     completedLevels: {},
+    missionRecords: {},
+    achievementIds: [],
+    claimedBossRewardIds: [],
     rangerXp: { ...DEFAULT_SAVE.rangerXp },
     upgrades: { ...DEFAULT_UPGRADES },
   };
