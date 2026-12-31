@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import { DIFFICULTY_TUNING, getDifficultyTuning, sanitizeDifficulty } from '../src/game/progression/DifficultyManager.ts';
-import { evaluateMission, getMissionChallenges, getMissionTimeTarget, calculateMissionRank, getNewlyCompletedChallenges } from '../src/game/progression/MissionProgression.ts';
+import { evaluateMission, getMissionChallenges, getMissionTimeTarget, calculateMissionRank, getNewlyCompletedChallenges, hasMandatoryBeaconObjective } from '../src/game/progression/MissionProgression.ts';
 import { ACHIEVEMENTS, getNewAchievements } from '../src/game/progression/AchievementManager.ts';
 import { calculateTacticalMoveVector } from '../src/game/entities/EnemyTactics.ts';
 import { BOSS_ENCOUNTER_PROFILES, getBossHazardLayout, getBossPhaseProfile, getWorldBossPattern } from '../src/game/entities/BossEncounterProfiles.ts';
@@ -28,6 +28,13 @@ describe('Difficulty tuning', () => {
 });
 
 describe('Mission evaluation and challenges', () => {
+  it('identifies real beacon/relay missions without gating boss fights or the tutorial', () => {
+    assert.equal(hasMandatoryBeaconObjective({ focusTag: 'BEACONS', objective: 'Activate energy beacons', isBossLevel: false }), true);
+    assert.equal(hasMandatoryBeaconObjective({ focusTag: 'ASSASSINS', objective: 'Restore crystal relays', isBossLevel: false }), true);
+    assert.equal(hasMandatoryBeaconObjective({ focusTag: 'TUTORIAL', objective: 'Clear the Shadow Vanguard', isBossLevel: false }), false);
+    assert.equal(hasMandatoryBeaconObjective({ focusTag: 'BOSS', objective: 'Activate beacons and defeat the boss', isBossLevel: true }), false);
+  });
+
   it('defines optional objective challenges and uses the mission level for speed targets', () => {
     const bossChallenges = getMissionChallenges(30, { isBossLevel: true });
     assert.ok(bossChallenges.some((challenge) => challenge.id === 'boss-breaker'));
