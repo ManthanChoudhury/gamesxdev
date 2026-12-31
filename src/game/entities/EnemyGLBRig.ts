@@ -1,4 +1,5 @@
 import { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
+import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -39,23 +40,27 @@ export interface EnemyGLBRigOptions {
 }
 
 /**
- * Optional GLB presentation adapter. Procedural EnemyManager geometry remains visible
- * until a real asset loads successfully. The imported hierarchy is isolated under a
- * dedicated child root so scaling/disposal never mutates the enemy gameplay transform.
+ * Optional cached GLB presentation adapter. Procedural geometry remains visible until
+ * an imported rig succeeds. Source AssetContainers are cached per scene; each enemy
+ * receives cloned nodes, skeletons, materials and AnimationGroups.
  */
 export class EnemyGLBRig {
+  private static readonly assetContainers = new WeakMap<Scene, Map<string, Promise<AssetContainer>>>();
+  private static nextInstanceId = 1;
+
   public readonly animationGroups: AnimationGroup[];
   public readonly importedMeshes: AbstractMesh[];
   public readonly rigRoot: TransformNode;
   private activeGroup: AnimationGroup | null = null;
+  private activeState: EnemyAnimationState | null = null;
   private disposed = false;
   private readonly aliases: Partial<Record<EnemyAnimationState, string[]>>;
 
   private constructor(
     parent: TransformNode,
     kind: EnemyKind,
-    meshes: AbstractMesh[],
     nodes: Node[],
+    meshes: AbstractMesh[],
     groups: AnimationGroup[],
     scale: number,
     aliases: Partial<Record<EnemyAnimationState, string[]>>
@@ -66,15 +71,31 @@ export class EnemyGLBRig {
     this.rigRoot = new TransformNode(`enemy_glb_rig_${kind}`, parent.getScene());
     this.rigRoot.parent = parent;
     this.rigRoot.scaling.setAll(Math.max(0.1, scale));
-
-    // ImportMeshAsync can return either Mesh or TransformNode roots. Attach only
-    // unparented roots; preserve the internal armature and mesh hierarchy.
     for (const node of nodes) {
       if (!node.parent) node.parent = this.rigRoot;
     }
-    for (const mesh of meshes) {
-      if (!mesh.parent) mesh.parent = this.rigRoot;
+  }
+
+  private static getContainer(scene: Scene, rootUrl: string, fileName: string): Promise<AssetContainer> {
+    let sceneCache = this.assetContainers.get(scene);
+    if (!sceneCache) {
+      sceneCache = new Map<string, Promise<AssetContainer>>();
+      this.assetContainers.set(scene, sceneCache);
     }
+
+    const key = `${rootUrl.replace(/\/$/, '')}/${fileName}`;
+    let promise = sceneCache.get(key);
+    if (!promise) {
+      promise = SceneLoader.LoadAssetContainerAsync(rootUrl, fileName, scene).then((container) => {
+        scene.onDisposeObservable.addOnce(() => {
+          container.dispose();
+          sceneCache?.delete(key);
+        });
+        return container;
+      });
+      sceneCache.set(key, promise);
+    }
+    return promise;
   }
 
   static async load(
@@ -83,15 +104,22 @@ export class EnemyGLBRig {
     kind: EnemyKind,
     options: EnemyGLBRigOptions
   ): Promise<EnemyGLBRig> {
-    // Register the glTF loader lazily so the base game does not pay its cost unless a rig is used.
+    // Register the glTF loader lazily; the default game does not need enemy GLB code
+    // when the manifest has no generated assets.
     await import('@babylonjs/loaders/glTF');
-    const result = await SceneLoader.ImportMeshAsync(null, options.rootUrl, options.fileName, scene);
+    const container = await this.getContainer(scene, options.rootUrl, options.fileName);
+    const instanceId = this.nextInstanceId++;
+    const entries = container.instantiateModelsToScene(
+      (name) => `${name}_${kind}_${instanceId}`,
+      true
+    );
+    const meshes = entries.rootNodes.flatMap((rootNode) => rootNode.getChildMeshes(false));
     const rig = new EnemyGLBRig(
       parent,
       kind,
-      result.meshes,
-      result.transformNodes,
-      result.animationGroups,
+      entries.rootNodes,
+      meshes,
+      entries.animationGroups,
       options.scale ?? 1,
       options.animationAliases ?? {}
     );
@@ -104,16 +132,20 @@ export class EnemyGLBRig {
     const aliases = (this.aliases[state] ?? ANIMATION_ALIASES[state]).map((name) => name.toLowerCase());
     const next = this.animationGroups.find((group) => aliases.some((alias) => group.name.toLowerCase().includes(alias)));
     if (!next) return false;
-    if (this.activeGroup === next && next.isPlaying) return true;
+    if (this.activeGroup === next) {
+      if (next.isPlaying || !loop) return true;
+    }
     this.activeGroup?.stop();
     next.start(loop, speedRatio);
     this.activeGroup = next;
+    this.activeState = state;
     return true;
   }
 
   stop(): void {
     this.activeGroup?.stop();
     this.activeGroup = null;
+    this.activeState = null;
   }
 
   dispose(): void {
@@ -121,6 +153,8 @@ export class EnemyGLBRig {
     this.disposed = true;
     this.animationGroups.forEach((group) => group.dispose());
     this.rigRoot.dispose(false, true);
+    this.activeGroup = null;
+    this.activeState = null;
   }
 }
 
