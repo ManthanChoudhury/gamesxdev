@@ -263,7 +263,6 @@ def animate_rig(armature, kind):
             for pose_bone in armature.pose.bones:
                 pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame, group=pose_bone.name)
                 pose_bone.keyframe_insert(data_path="location", frame=frame, group=pose_bone.name)
-        action.frame_range = (1, 30)
 
 
 def export_enemy(kind: str):
