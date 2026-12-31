@@ -38,7 +38,7 @@ import {
   type HazardZone,
   type ProjectileEntity,
 } from './entities/EnemyManager';
-import { getBossPhaseProfile, getWorldBossPattern } from './entities/BossEncounterProfiles';
+import { getBossHazardLayout, getBossPhaseProfile, getWorldBossPattern } from './entities/BossEncounterProfiles';
 import { calculateTacticalMoveVector } from './entities/EnemyTactics';
 import { RangerRig } from './entities/RangerMesh';
 import { RedRangerGlbRig } from './entities/RedRangerGlbRig';
@@ -1649,7 +1649,7 @@ export class GameEngine {
     this.orbs.push({ mesh: orb, position: orb.position.clone(), kind, life: 14 });
   }
 
-  private spawnHazardZone(pos: Vector3, radius: number, damage: number, delay = 1.25) {
+  private spawnHazardZone(pos: Vector3, radius: number, damage: number, delay = 1.25, color = '#c084fc') {
     const ring = MeshBuilder.CreateTorus(
       'hazard_zone',
       { diameter: radius * 2, thickness: 0.28, tessellation: 28 },
@@ -1657,8 +1657,8 @@ export class GameEngine {
     );
     ring.position.set(pos.x, 0.12, pos.z);
     const mat = new StandardMaterial('hazard_mat', this.scene);
-    mat.diffuseColor = Color3.FromHexString('#c084fc');
-    mat.emissiveColor = Color3.FromHexString('#a855f7').scale(2.4);
+    mat.diffuseColor = Color3.FromHexString(color);
+    mat.emissiveColor = Color3.FromHexString(color).scale(2.4);
     mat.alpha = 0.8;
     mat.disableLighting = true;
     ring.material = mat;
@@ -1669,6 +1669,7 @@ export class GameEngine {
       timer: delay,
       duration: delay,
       damage,
+      color,
       detonated: false,
     });
   }
@@ -2385,15 +2386,16 @@ export class GameEngine {
               if (dist <= e.attackRange * 1.5) {
                 this.damagePlayer(Math.round(e.damage * 1.15));
               }
-              // Spawn 2 radial hazard zones around the player
-              for (let k = 0; k < 2; k++) {
-                const ang = Math.random() * Math.PI * 2;
-                const r = 3.5 + Math.random() * 4.5;
+              // Each world boss creates a recognizable hazard formation instead of generic random rings.
+              const phaseProfile = getBossPhaseProfile(this.levelSpec.worldId, e.phase);
+              for (const hazard of getBossHazardLayout(this.levelSpec.worldId, e.phase)) {
+                const anchor = hazard.anchor === 'boss' ? e.position : this.playerPos;
                 this.spawnHazardZone(
-                  new Vector3(this.playerPos.x + Math.cos(ang) * r, 0, this.playerPos.z + Math.sin(ang) * r),
-                  3.8,
-                  Math.round(e.damage * 0.8),
-                  1.3
+                  new Vector3(anchor.x + hazard.offsetX, 0, anchor.z + hazard.offsetZ),
+                  hazard.radius,
+                  Math.round(e.damage * hazard.damageMultiplier),
+                  hazard.delaySeconds,
+                  phaseProfile.accent
                 );
               }
               e.vulnerableTimer = 2.0;
@@ -2548,12 +2550,12 @@ export class GameEngine {
 
       const mat = h.mesh.material as StandardMaterial | null;
       if (mat) {
-        mat.emissiveColor = Color3.FromHexString(progress > 0.72 ? '#ef4444' : '#a855f7').scale(2.0 + progress * 2.2);
+        mat.emissiveColor = Color3.FromHexString(progress > 0.72 ? '#ef4444' : h.color).scale(2.0 + progress * 2.2);
         mat.alpha = 0.45 + progress * 0.5;
       }
 
       if (h.timer <= 0) {
-        this.vfx.shockwave(h.position, '#c084fc', h.radius * 1.15, 0.36, 0.3);
+        this.vfx.shockwave(h.position, h.color, h.radius * 1.15, 0.36, 0.3);
         const dist = Math.hypot(this.playerPos.x - h.position.x, this.playerPos.z - h.position.z);
         if (dist <= h.radius + (this.isMegazordActive ? 1.8 : 0.7)) {
           this.damagePlayer(h.damage);
@@ -2582,12 +2584,16 @@ export class GameEngine {
       }
     }
 
-    const isCinematic = this.morphTimer > 0 || this.combineTimer > 0;
+    const phaseBoss = this.enemies.find((enemy) => enemy.isBossTier && enemy.phaseTransitionTimer > 0) ?? null;
+    const isBossCinematic = phaseBoss !== null;
+    const isCinematic = this.morphTimer > 0 || this.combineTimer > 0 || isBossCinematic;
     const morphPeak = this.morphTimer > 0 ? Math.sin((1 - this.morphTimer / this.morphDuration) * Math.PI) : 0;
-    const targetFov = this.morphTimer > 0 ? 0.85 - morphPeak * 0.08 : this.dashTimer > 0 ? 0.91 : 0.85;
+    const targetFov = isBossCinematic ? 0.96 : this.morphTimer > 0 ? 0.85 - morphPeak * 0.08 : this.dashTimer > 0 ? 0.91 : 0.85;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
 
-    const camDist = this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 6.0 - morphPeak * 0.9 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
+    const camDist = isBossCinematic
+      ? (this.isMegazordActive ? 30 : this.isZordActive ? 20 : 13.5)
+      : this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 6.0 - morphPeak * 0.9 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
     const targetHeight = this.isMegazordActive ? 7.8 : this.isZordActive ? 4.4 : 2.1;
     const activePitch = this.morphTimer > 0 ? 0.14 : this.camPitch;
     const activeYaw = isCinematic ? this.camYaw + Math.sin(this.time * 2.2) * 0.45 : this.camYaw;
@@ -2603,6 +2609,11 @@ export class GameEngine {
 
     Vector3.LerpToRef(this.camera.position, this._tmpDesiredPos, Math.min(1, dt * 10), this.camera.position);
     this._tmpLookTarget.set(this.playerPos.x, this.playerPos.y + targetHeight, this.playerPos.z);
+    if (phaseBoss) {
+      this._tmpLookTarget.x += (phaseBoss.position.x - this._tmpLookTarget.x) * 0.28;
+      this._tmpLookTarget.y += (phaseBoss.position.y + 2.2 * phaseBoss.scale - this._tmpLookTarget.y) * 0.28;
+      this._tmpLookTarget.z += (phaseBoss.position.z - this._tmpLookTarget.z) * 0.28;
+    }
     this.camera.setTarget(this._tmpLookTarget);
   }
 
