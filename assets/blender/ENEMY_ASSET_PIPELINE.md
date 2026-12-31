@@ -42,7 +42,7 @@ Animation actions are exported as independently named clips:
 - `dodge`
 - `death`
 
-The runtime adapter in `src/game/entities/EnemyGLBRig.ts` resolves these names through aliases and retains procedural meshes as the fallback. The GLB rig adapter is infrastructure; it is not yet wired into enemy spawning because the generated model binaries are not present in this repository.
+The runtime adapter in `src/game/entities/EnemyGLBRig.ts` resolves these names through aliases, caches the source `AssetContainer` per Babylon scene, and clones animated rigs per enemy. `GameEngine` reads `manifest.json`, loads only listed models, switches to the GLB rig after a successful load, and retains the procedural meshes if the manifest is empty or any asset fails to load. The committed manifest is intentionally empty until the Blender generator has been run.
 
 ## Validation after generation
 
