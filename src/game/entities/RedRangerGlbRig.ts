@@ -320,13 +320,30 @@ export class RedRangerGlbRig {
           socket.position.set(0, 0.06, 0.56);
           this.weaponSocket = socket;
 
-          // Lightweight sword energy streak mesh synchronized strictly to active swing windows
-          const glow = MeshBuilder.CreateBox('rr_sword_glow_trail', { width: 0.14, height: 0.03, depth: 1.05 }, scene);
-          glow.position.set(0, 0, -0.15);
+          // Curved crescent ribbon follows the animated Hand_R socket and reads as a
+          // blade sweep, rather than a static rectangular glow bar.
+          const outerPath: Vector3[] = [];
+          const innerPath: Vector3[] = [];
+          const segments = 28;
+          for (let i = 0; i <= segments; i++) {
+            const angle = -1.18 + (i / segments) * 2.36;
+            const sin = Math.sin(angle);
+            const cos = Math.cos(angle);
+            outerPath.push(new Vector3(sin * 1.95, cos * 1.95, 0.02));
+            innerPath.push(new Vector3(sin * 1.28, cos * 1.28, 0.035));
+          }
+          const glow = MeshBuilder.CreateRibbon('rr_sword_arc_trail', {
+            pathArray: [outerPath, innerPath],
+            sideOrientation: Mesh.DOUBLESIDE,
+            updatable: false,
+          }, scene);
           glow.parent = socket;
-          const gMat = new StandardMaterial('rr_sword_glow_mat', scene);
+          glow.position.set(0, 0, -0.12);
+          glow.isPickable = false;
+          glow.renderingGroupId = 1;
+          const gMat = new StandardMaterial('rr_sword_arc_trail_mat', scene);
           gMat.diffuseColor = Color3.FromHexString('#ff7a18');
-          gMat.emissiveColor = Color3.FromHexString('#ffaa33').scale(2.6);
+          gMat.emissiveColor = Color3.FromHexString('#ffaa33').scale(3.2);
           gMat.alpha = 0;
           gMat.disableLighting = true;
           gMat.backFaceCulling = false;
@@ -375,6 +392,16 @@ export class RedRangerGlbRig {
 
   public getLoadedClipCount(): number {
     return this.animGroups.size;
+  }
+
+  /** Read-only diagnostics used by browser QA and combat telemetry. */
+  public getSwordVisualState(): { socketReady: boolean; bladeMeshCount: number; trailEnabled: boolean; trailAlpha: number } {
+    return {
+      socketReady: this.weaponSocket !== null && this.loaded,
+      bladeMeshCount: this.weaponParts.filter((mesh) => mesh.isEnabled()).length,
+      trailEnabled: this.swordGlowMesh?.isEnabled() ?? false,
+      trailAlpha: this.swordGlowAlpha,
+    };
   }
 
   /** Writes the live world position of the Ignis Energy Blade socket (Hand_R) into `out` without allocating. */
