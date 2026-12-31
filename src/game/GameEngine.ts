@@ -20,7 +20,7 @@ import {
   type HeroComputedStats,
 } from './combat/combatSystem';
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
-import { getNewAchievements } from './progression/AchievementManager';
+import { getAchievementById, getNewAchievements } from './progression/AchievementManager';
 import { getDifficultyTuning, type DifficultyId } from './progression/DifficultyManager';
 import { evaluateMission, getNewlyCompletedChallenges } from './progression/MissionProgression';
 import { RED_RANGER } from './data/rangers';
@@ -1738,7 +1738,7 @@ export class GameEngine {
     });
     const bonusCores = persisted.bossRewardCores + persisted.challengeRewardCores;
     const totalCores = coresEarned + bonusCores;
-    const unlockedTitles = persisted.newlyUnlockedAchievements.map((achievement) => achievement.title);
+    const unlockedTitles = persisted.newlyUnlockedAchievements.map((id) => getAchievementById(id)?.title ?? id);
     this.lastRewards = {
       xp: rewardXp,
       cores: totalCores,
