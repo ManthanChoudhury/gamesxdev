@@ -147,8 +147,8 @@ def attach_primitive(armature, bone_name: str, shape: str, name: str, location, 
     # Rounded hard-surface armor keeps the anime silhouette but removes the toy-block edges.
     if shape not in ("sphere", "capsule", "cylinder", "cone"):
         bevel = obj.modifiers.new("Armor_Edge_Bevel", "BEVEL")
-        bevel.width = max(0.018, min(dimensions) * 0.17)
-        bevel.segments = 3
+        bevel.width = max(0.025, min(dimensions) * 0.34)
+        bevel.segments = 5
         bevel.profile = 0.5
         bevel.limit_method = "ANGLE"
         bevel.harden_normals = True
@@ -172,7 +172,7 @@ def attach_primitive(armature, bone_name: str, shape: str, name: str, location, 
     return obj
 
 
-def build_body(armature, kind, armor, accent):
+def build_body(armature, kind, armor, accent, undersuit):
     flying = kind == "flyer"
     part = lambda bone, shape, name, loc, dims, mat=armor, rot=(0, 0, 0): attach_primitive(
         armature, bone, shape, f"{kind}_{name}", loc, dims, mat, rot
@@ -189,28 +189,44 @@ def build_body(armature, kind, armor, accent):
     height = 1.2
     if kind in ("brute", "berserker", "miniboss", "boss", "finalboss"):
         width, height = 1.48, 1.45
-    # Layered silhouette: rounded torso armor, sculpted helmet, tapered limbs and visible trim.
-    part("spine", "rounded_box", "Chest", (0, 0, 1.48), (width, 0.62, height))
-    part("spine", "rounded_box", "Pelvis", (0, 0, 0.83), (0.88, 0.52, 0.48))
-    part("head", "capsule", "Helmet_Dome", (0, 0, 2.32), (0.74, 0.66, 0.72))
-    part("head", "rounded_box", "Visor_Frame", (0, -0.34, 2.37), (0.64, 0.16, 0.23), armor)
-    part("head", "capsule", "Energy_Visor", (0, -0.405, 2.39), (0.52, 0.055, 0.12), accent)
-    part("head", "rounded_box", "Jaw_Guard", (0, -0.31, 2.12), (0.48, 0.22, 0.18), armor)
-    part("spine", "rounded_box", "Collar_Trim", (0, -0.34, 1.99), (width * 0.78, 0.13, 0.18), accent)
-    part("spine", "rounded_box", "Chest_Chevron", (0, -0.35, 1.25), (width * 0.64, 0.12, 0.22), accent)
+    # Organic undersuit foundation and layered armor: the torso is an ellipsoid,
+    # not a cube, with separate sculpted pectoral, breastplate and abdominal pieces.
+    part("spine", "capsule", "Torso_Undersuit", (0, 0.02, 1.42), (width * 0.9, 0.62, height * 1.1), undersuit)
+    part("spine", "capsule", "Chest", (0, -0.015, 1.54), (width, 0.72, height), armor)
+    part("spine", "capsule", "Pectoral_L", (-width * 0.24, -0.29, 1.72), (width * 0.54, 0.22, 0.52), armor)
+    part("spine", "capsule", "Pectoral_R", (width * 0.24, -0.29, 1.72), (width * 0.54, 0.22, 0.52), armor)
+    part("spine", "rounded_box", "Chest_Center_Plate", (0, -0.405, 1.51), (width * 0.28, 0.11, 0.56), accent)
+    part("spine", "rounded_box", "Abdominal_Guard", (0, -0.34, 1.06), (width * 0.64, 0.18, 0.38), armor)
+    part("spine", "rounded_box", "Belt_Armor", (0, -0.31, 0.84), (0.92, 0.18, 0.22), accent)
+    part("spine", "capsule", "Pelvis", (0, 0, 0.77), (0.9, 0.56, 0.48), armor)
+    part("head", "capsule", "Helmet_Dome", (0, 0, 2.32), (0.78, 0.69, 0.76), armor)
+    part("head", "rounded_box", "Visor_Frame", (0, -0.34, 2.37), (0.66, 0.15, 0.24), undersuit)
+    part("head", "capsule", "Energy_Visor", (0, -0.405, 2.39), (0.54, 0.06, 0.14), accent)
+    part("head", "capsule", "Optic_L", (-0.16, -0.446, 2.39), (0.12, 0.035, 0.07), armor)
+    part("head", "capsule", "Optic_R", (0.16, -0.446, 2.39), (0.12, 0.035, 0.07), armor)
+    part("head", "rounded_box", "Jaw_Guard", (0, -0.31, 2.12), (0.50, 0.22, 0.19), armor)
+    part("head", "capsule", "Ear_Pod_L", (-0.39, 0.0, 2.32), (0.19, 0.28, 0.30), accent)
+    part("head", "capsule", "Ear_Pod_R", (0.39, 0.0, 2.32), (0.19, 0.28, 0.30), accent)
+    part("spine", "capsule", "Neck_Joint", (0, 0.02, 2.02), (0.42, 0.46, 0.28), undersuit)
+    part("spine", "rounded_box", "Collar_Trim", (0, -0.34, 1.99), (width * 0.82, 0.13, 0.18), accent)
+    part("spine", "rounded_box", "Chest_Chevron", (0, -0.365, 1.24), (width * 0.64, 0.1, 0.2), accent)
     for side, sign in (("L", -1), ("R", 1)):
-        part(f"thigh.{side}", "capsule", f"Thigh_{side}", (sign * 0.28, 0, 0.62), (0.48, 0.54, 0.72))
-        part(f"shin.{side}", "capsule", f"Shin_{side}", (sign * 0.3, -0.02, 0.22), (0.43, 0.54, 0.52))
-        part(f"shin.{side}", "rounded_box", f"Greave_{side}", (sign * 0.3, -0.29, 0.22), (0.34, 0.12, 0.36), accent)
-        part(f"thigh.{side}", "capsule", f"Knee_Guard_{side}", (sign * 0.3, -0.3, 0.48), (0.3, 0.16, 0.28), accent)
-        part(f"upper_arm.{side}", "capsule", f"Shoulder_{side}", (sign * 0.74, 0, 1.65), (0.72, 0.76, 0.68))
-        part(f"upper_arm.{side}", "rounded_box", f"Pauldron_Trim_{side}", (sign * 0.76, -0.31, 1.75), (0.48, 0.14, 0.2), accent)
-        part(f"forearm.{side}", "capsule", f"Forearm_{side}", (sign * 0.94, -0.02, 1.12), (0.48, 0.54, 0.72))
-        part(f"forearm.{side}", "capsule", f"Elbow_Guard_{side}", (sign * 0.94, -0.29, 1.34), (0.28, 0.16, 0.27), accent)
-        part("root", "rounded_box", f"Boot_{side}", (sign * 0.3, -0.12, 0.05), (0.48, 0.72, 0.18))
-    part("spine", "capsule", "Power_Core", (0, -0.39, 1.55), (0.36, 0.18, 0.42), accent)
-    part("spine", "rounded_box", "Back_Reactor", (0, 0.36, 1.55), (0.62, 0.2, 0.78), armor)
-    part("spine", "capsule", "Reactor_Light", (0, 0.48, 1.56), (0.26, 0.06, 0.5), accent)
+        part(f"thigh.{side}", "capsule", f"Thigh_{side}", (sign * 0.28, 0, 0.62), (0.5, 0.56, 0.74), undersuit)
+        part(f"thigh.{side}", "capsule", f"Thigh_Armor_{side}", (sign * 0.28, -0.14, 0.65), (0.5, 0.42, 0.56), armor)
+        part(f"shin.{side}", "capsule", f"Shin_{side}", (sign * 0.3, -0.02, 0.22), (0.44, 0.56, 0.54), undersuit)
+        part(f"shin.{side}", "rounded_box", f"Greave_{side}", (sign * 0.3, -0.30, 0.24), (0.36, 0.13, 0.4), armor)
+        part(f"thigh.{side}", "capsule", f"Knee_Guard_{side}", (sign * 0.3, -0.34, 0.48), (0.34, 0.18, 0.30), accent)
+        part(f"upper_arm.{side}", "capsule", f"Shoulder_{side}", (sign * 0.74, 0, 1.65), (0.76, 0.78, 0.70), armor)
+        part(f"upper_arm.{side}", "capsule", f"Pauldron_{side}", (sign * 0.75, -0.20, 1.77), (0.66, 0.42, 0.46), armor)
+        part(f"upper_arm.{side}", "rounded_box", f"Pauldron_Trim_{side}", (sign * 0.77, -0.39, 1.78), (0.5, 0.12, 0.18), accent)
+        part(f"upper_arm.{side}", "capsule", f"Bicep_Undersuit_{side}", (sign * 0.82, 0.02, 1.35), (0.38, 0.42, 0.58), undersuit)
+        part(f"forearm.{side}", "capsule", f"Forearm_{side}", (sign * 0.94, -0.02, 1.12), (0.50, 0.55, 0.74), armor)
+        part(f"forearm.{side}", "capsule", f"Elbow_Guard_{side}", (sign * 0.94, -0.31, 1.34), (0.31, 0.18, 0.30), accent)
+        part("root", "capsule", f"Boot_{side}", (sign * 0.3, -0.13, 0.09), (0.52, 0.78, 0.22), armor)
+        part("root", "rounded_box", f"Boot_Trim_{side}", (sign * 0.3, -0.28, 0.14), (0.40, 0.08, 0.16), accent)
+    part("spine", "capsule", "Power_Core", (0, -0.43, 1.55), (0.36, 0.18, 0.42), accent)
+    part("spine", "capsule", "Back_Reactor", (0, 0.36, 1.55), (0.68, 0.28, 0.82), armor)
+    part("spine", "capsule", "Reactor_Light", (0, 0.52, 1.56), (0.30, 0.08, 0.54), accent)
 
     if kind in ("brute", "berserker", "commander", "miniboss", "boss", "finalboss"):
         horn_height = 1.05 if kind in ("boss", "finalboss") else 0.72
@@ -222,7 +238,10 @@ def build_body(armature, kind, armor, accent):
         part("root", "rounded_box", "Back_Fin_L", (-0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, -0.18, -0.24))
         part("root", "rounded_box", "Back_Fin_R", (0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, 0.18, 0.24))
     elif kind == "blaster":
-        part("forearm.R", "cylinder", "Plasma_Cannon", (0.98, -0.55, 1.2), (0.28, 1.2, 0.28), accent, (math.pi / 2, 0, 0))
+        part("forearm.R", "capsule", "Plasma_Cannon_Body", (0.98, -0.55, 1.2), (0.34, 1.15, 0.34), armor, (math.pi / 2, 0, 0))
+        part("forearm.R", "cylinder", "Plasma_Cannon_Muzzle", (0.98, -1.10, 1.2), (0.38, 0.28, 0.38), accent, (math.pi / 2, 0, 0))
+        part("forearm.R", "rounded_box", "Cannon_Rail", (0.98, -0.56, 1.42), (0.18, 0.72, 0.12), accent)
+        part("forearm.R", "capsule", "Ammo_Canister", (1.18, -0.34, 1.02), (0.22, 0.5, 0.24), undersuit)
     elif kind == "assassin":
         part("forearm.L", "cube", "Left_Dagger", (-1.0, -0.52, 1.0), (0.08, 0.95, 0.12), accent, (0.45, 0, 0))
         part("forearm.R", "cube", "Right_Dagger", (1.0, -0.52, 1.0), (0.08, 0.95, 0.12), accent, (0.45, 0, 0))
@@ -317,8 +336,9 @@ def export_enemy(kind: str):
     armor_hex, accent_hex = ENEMY_PALETTES[kind]
     armor = make_material(f"{kind}_Armor", armor_hex, 0.72, 0.32)
     accent = make_material(f"{kind}_Energy", accent_hex, 0.35, 0.24, 2.0)
+    undersuit = make_material(f"{kind}_Undersuit", "#111827", 0.3, 0.62)
     armature = make_rig(kind, flying=(kind == "flyer"))
-    build_body(armature, kind, armor, accent)
+    build_body(armature, kind, armor, accent, undersuit)
     animate_rig(armature, kind)
 
     # Select the complete rig hierarchy for GLB export.
