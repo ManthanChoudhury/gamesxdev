@@ -209,6 +209,7 @@ export class GameEngine {
   // Entities
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
+  private enemyModelKindsPromise: Promise<Set<EnemyKind>> | null = null;
   private difficultyId: DifficultyId = 'normal';
   private difficultyTuning = getDifficultyTuning('normal');
   private damageTaken = 0;
@@ -811,6 +812,47 @@ export class GameEngine {
     this.lockedEnemyId = null;
   }
 
+  // Enemy GLBs are opt-in through manifest.json. An empty manifest keeps the procedural
+  // fallback without triggering any missing-asset requests.
+  private loadEnemyModelKinds(): Promise<Set<EnemyKind>> {
+    if (!this.enemyModelKindsPromise) {
+      this.enemyModelKindsPromise = fetch('/models/enemies/manifest.json')
+        .then(async (response) => {
+          if (!response.ok) return new Set<EnemyKind>();
+          const manifest = await response.json() as { assets?: Array<{ kind?: unknown }> };
+          const kinds = new Set<EnemyKind>();
+          for (const entry of manifest.assets ?? []) {
+            if (typeof entry.kind === 'string' && Object.prototype.hasOwnProperty.call(ENEMY_ARCHETYPES, entry.kind)) {
+              kinds.add(entry.kind as EnemyKind);
+            }
+          }
+          return kinds;
+        })
+        .catch(() => new Set<EnemyKind>());
+    }
+    return this.enemyModelKindsPromise;
+  }
+
+  private async attachEnemyModel(enemy: EnemyEntity): Promise<void> {
+    try {
+      const availableKinds = await this.loadEnemyModelKinds();
+      if (!availableKinds.has(enemy.kind) || !this.enemies.includes(enemy)) return;
+      const fallbackMeshes = enemy.root.getChildMeshes(false).filter((mesh) => mesh !== enemy.telegraphRing);
+      const { EnemyGLBRig, enemyModelPath } = await import('./entities/EnemyGLBRig');
+      if (!this.enemies.includes(enemy)) return;
+      const rig = await EnemyGLBRig.load(this.scene, enemy.root, enemy.kind, enemyModelPath(enemy.kind));
+      if (!this.enemies.includes(enemy) || this.phase !== 'playing') {
+        rig.dispose();
+        return;
+      }
+      enemy.glbRig = rig;
+      fallbackMeshes.forEach((mesh) => mesh.setEnabled(false));
+    } catch (error) {
+      // Keep the procedural enemy visible if its optional GLB is missing or invalid.
+      if (import.meta.env.DEV) console.warn(`Enemy GLB fallback for ${enemy.kind}:`, error);
+    }
+  }
+
   // --- Wave & Objective Management ---
 
   private spawnWave(index: number) {
@@ -833,6 +875,7 @@ export class GameEngine {
           windupScale: this.difficultyTuning.enemyWindupMultiplier,
         });
         this.enemies.push(enemy);
+        void this.attachEnemyModel(enemy);
         this.vfx.pillar(new Vector3(pos.x, 0, pos.z), spec.glowHex, 1.05, 14, 0.5);
       }
     };
@@ -866,6 +909,7 @@ export class GameEngine {
         windupScale: this.difficultyTuning.enemyWindupMultiplier,
       });
       this.enemies.push(boss);
+      void this.attachEnemyModel(boss);
       this.vfx.pillar(bossPos, bSpec.glowHex, bKind === 'finalboss' ? 4.4 : 3.5, 40, 1.2);
       this.vfx.shockwave(bossPos, '#ef4444', 15, 0.85, 0.58);
       this.sound.playBossWarning();
@@ -1557,6 +1601,9 @@ export class GameEngine {
     const dmg = Math.max(1, Math.round(amount * guard.damageMult * vulnMult * (0.94 + Math.random() * 0.12)));
     e.hp -= dmg;
     e.hurtTimer = 0.15;
+    if (guard.blocked) e.glbRig?.play('block', false);
+    else if (isStaggered) e.glbRig?.play('stagger', false);
+    else e.glbRig?.play('hit', false);
     e.hitFlashMat.baseColor = guard.blocked ? Color3.FromHexString('#38bdf8') : new Color3(1, 1, 1);
 
     if (guard.blocked) {
@@ -2204,6 +2251,7 @@ export class GameEngine {
 
       // Stagger break state!
       if (e.staggerTimer > 0) {
+        e.glbRig?.play('stagger', false);
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
         e.position.addInPlace(e.velocity.scale(dt));
         e.velocity.scaleInPlace(Math.max(0, 1 - dt * 8));
@@ -2306,6 +2354,16 @@ export class GameEngine {
       toPlayer.y = 0;
       const dist = toPlayer.length();
       const dir = dist > 0.01 ? toPlayer.scale(1 / dist) : new Vector3(0, 0, 1);
+      if (e.glbRig) {
+        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
+        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
+          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
+        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
+          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
+        } else {
+          e.glbRig.play('idle');
+        }
+      }
       const targetYaw = Math.atan2(dir.x, dir.z);
 
       // Shield guardians turn more deliberately so flanking dashes reward the player
