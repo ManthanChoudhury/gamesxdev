@@ -320,6 +320,9 @@ export interface HudSnapshot {
     score: number;
     stars: number;
     nextLevel: number | null;
+    rank?: 'S' | 'A' | 'B' | 'C';
+    bonusCores?: number;
+    unlockedAchievements?: string[];
   } | null;
 }
 
