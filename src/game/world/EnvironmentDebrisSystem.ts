@@ -69,11 +69,12 @@ export class EnvironmentDebrisSystem {
       dustMaterial.emissiveColor = color.scale(0.04);
       dustMaterial.alpha = 0.22;
       dustMaterial.disableLighting = true;
-      const mesh = MeshBuilder.CreateSphere(
-        `environment_dust_${i}`,
-        { diameter: 1, segments: 8 },
-        scene
-      );
+      const mesh =
+        biome === 'frozen' || biome === 'final'
+          ? MeshBuilder.CreatePolyhedron(`environment_dust_${i}`, { type: biome === 'frozen' ? 1 : 2, size: 0.65 }, scene)
+          : biome === 'fortress'
+            ? MeshBuilder.CreatePolyhedron(`environment_dust_${i}`, { type: 3, size: 0.65 }, scene)
+            : MeshBuilder.CreateSphere(`environment_dust_${i}`, { diameter: 1, segments: 8 }, scene);
       mesh.material = dustMaterial;
       mesh.isPickable = false;
       mesh.setEnabled(false);
@@ -172,9 +173,14 @@ export class EnvironmentDebrisSystem {
       if (dust.active || spawned >= 2) continue;
       dust.mesh.position.copyFrom(position);
       dust.mesh.position.y = Math.max(0.15, position.y + 0.25);
-      dust.mesh.scaling.set(0.45 + force * 0.035, 0.2 + force * 0.012, 0.45 + force * 0.035);
-      dust.life = dust.maxLife = 0.65 + Math.min(0.4, force * 0.035);
-      dust.riseSpeed = 0.35 + force * 0.08;
+      const spread = 0.45 + force * (biome === 'desert' ? 0.055 : 0.035);
+      const height = biome === 'desert' ? 0.12 + force * 0.006 : biome === 'frozen' ? 0.42 + force * 0.018 : 0.2 + force * 0.012;
+      dust.mesh.scaling.set(spread, height, spread);
+      dust.life = dust.maxLife =
+        biome === 'desert' ? 1.05 + Math.min(0.45, force * 0.035) :
+        biome === 'frozen' ? 0.48 + Math.min(0.2, force * 0.02) :
+        0.65 + Math.min(0.4, force * 0.035);
+      dust.riseSpeed = biome === 'desert' ? 0.22 + force * 0.035 : biome === 'frozen' ? 0.9 + force * 0.1 : 0.35 + force * 0.08;
       dust.material.alpha = 0.22;
       dust.active = true;
       dust.mesh.setEnabled(true);
