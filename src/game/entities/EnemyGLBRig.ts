@@ -132,7 +132,7 @@ export class EnemyGLBRig {
     const aliases = (this.aliases[state] ?? ANIMATION_ALIASES[state]).map((name) => name.toLowerCase());
     const next = this.animationGroups.find((group) => aliases.some((alias) => group.name.toLowerCase().includes(alias)));
     if (!next) return false;
-    if (this.activeGroup === next) {
+    if (this.activeGroup === next && this.activeState === state) {
       if (next.isPlaying || !loop) return true;
     }
     this.activeGroup?.stop();
@@ -152,7 +152,10 @@ export class EnemyGLBRig {
     if (this.disposed) return;
     this.disposed = true;
     this.animationGroups.forEach((group) => group.dispose());
-    this.rigRoot.dispose(false, true);
+    const materials = new Set(this.importedMeshes.map((mesh) => mesh.material).filter((material): material is NonNullable<typeof material> => material !== null));
+    // Cloned enemy materials share cached source textures, so dispose materials only.
+    this.rigRoot.dispose(false, false);
+    materials.forEach((material) => material.dispose(false, false));
     this.activeGroup = null;
     this.activeState = null;
   }
