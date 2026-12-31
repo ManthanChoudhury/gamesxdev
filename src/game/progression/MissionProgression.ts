@@ -101,7 +101,8 @@ export function getMissionTimeTarget(level: number): number {
 
 export function evaluateMissionChallenges(
   metrics: MissionRunMetrics,
-  challenges: MissionChallenge[]
+  challenges: MissionChallenge[],
+  level = 1
 ): MissionChallengeResult[] {
   return challenges.map((challenge) => {
     let completed = false;
@@ -110,7 +111,7 @@ export function evaluateMissionChallenges(
         completed = metrics.damageTaken <= 0;
         break;
       case 'speed-run':
-        completed = metrics.elapsedSeconds > 0 && metrics.elapsedSeconds <= getMissionTimeTarget(metrics.enemiesDefeated || 1);
+        completed = metrics.elapsedSeconds > 0 && metrics.elapsedSeconds <= getMissionTimeTarget(level);
         break;
       case 'combo-master':
         completed = metrics.maxCombo >= 20;
@@ -147,7 +148,7 @@ export function evaluateMission(
   options: { isBossLevel?: boolean; hasBeacons?: boolean } = {}
 ): MissionEvaluation {
   const challenges = getMissionChallenges(level, options);
-  const challengeResults = evaluateMissionChallenges(metrics, challenges);
+  const challengeResults = evaluateMissionChallenges(metrics, challenges, level);
   const rank = calculateMissionRank(metrics, getMissionTimeTarget(level));
   const stars = rank === 'S' || rank === 'A' ? 3 : rank === 'B' ? 2 : 1;
   const bonusMorphCores = challengeResults
