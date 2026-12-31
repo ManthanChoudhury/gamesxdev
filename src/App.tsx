@@ -4,10 +4,10 @@ import { GameHud } from './components/GameHud';
 import { HangarOverlay } from './components/HangarOverlay';
 import { MissionsOverlay } from './components/MissionsOverlay';
 import { TitleOverlay } from './components/TitleOverlay';
-import { RANGER_MAP } from './game/data/rangers';
 import { GameEngine } from './game/GameEngine';
 import { SaveManager } from './game/save/SaveManager';
-import type { GameScreen, HudSnapshot, RangerId, SaveData, TransformationTier } from './game/types';
+import { ARMOR_TRIMS, type ArmorTrimId, type GameScreen, type HudSnapshot, type SaveData, type TransformationTier } from './game/types';
+import type { DifficultyId } from './game/progression/DifficultyManager';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -33,9 +33,9 @@ export function App() {
     };
   }, []);
 
-  const activeRangerId: RangerId = hud?.activeRangerId ?? saveData.selectedRanger;
   const activeTier: TransformationTier = hud?.tier ?? 1;
-  const ranger = RANGER_MAP[activeRangerId];
+  const activeTrim: ArmorTrimId = hud?.armorTrim ?? saveData.armorTrim;
+  const trimSpec = ARMOR_TRIMS[activeTrim];
 
   const navigate = (next: GameScreen) => {
     setScreen(next);
@@ -53,8 +53,8 @@ export function App() {
       className="app-shell"
       style={
         {
-          '--ranger-accent': ranger.primaryColor === '#272c36' ? '#64748b' : ranger.primaryColor,
-          '--ranger-glow': ranger.emissiveColor,
+          '--ranger-accent': '#e02424',
+          '--ranger-glow': trimSpec.accent,
         } as React.CSSProperties
       }
     >
@@ -83,7 +83,7 @@ export function App() {
 
       {screen === 'title' && (
         <TitleOverlay
-          activeRangerId={activeRangerId}
+          armorTrim={activeTrim}
           unlockedLevel={saveData.unlockedLevel}
           muted={hud?.muted ?? saveData.muted}
           onPlay={() => handleStartLevel(saveData.unlockedLevel)}
@@ -96,17 +96,19 @@ export function App() {
 
       {screen === 'hangar' && (
         <HangarOverlay
-          activeRangerId={activeRangerId}
           activeTier={activeTier}
           saveData={saveData}
-          onSelectRanger={(id) => {
-            engineRef.current?.selectRanger(id);
+          onSelectTrim={(trim) => {
+            engineRef.current?.setArmorTrim(trim);
             setSaveData(SaveManager.load());
           }}
           onPreviewTier={(tier) => engineRef.current?.previewTier(tier)}
           onPurchaseUpgrade={(key) => {
             const { data, ok } = SaveManager.purchaseUpgrade(key);
-            if (ok) setSaveData(data);
+            if (ok) {
+              setSaveData(data);
+              engineRef.current?.refreshHeroStats();
+            }
           }}
           onBack={() => navigate('title')}
           onDeploy={() => handleStartLevel(saveData.unlockedLevel)}
@@ -116,6 +118,8 @@ export function App() {
       {screen === 'missions' && (
         <MissionsOverlay
           saveData={saveData}
+          difficulty={saveData.difficulty}
+          onDifficultyChange={(difficulty: DifficultyId) => setSaveData(SaveManager.setDifficulty(difficulty))}
           onStartLevel={handleStartLevel}
           onBack={() => navigate('title')}
         />
@@ -127,10 +131,6 @@ export function App() {
         <GameHud
           hud={hud}
           onAction={(action) => engineRef.current?.triggerAction(action)}
-          onSwitchRanger={(id) => {
-            const slot = RANGER_MAP[id].slot;
-            window.dispatchEvent(new KeyboardEvent('keydown', { code: `Digit${slot}` }));
-          }}
           onSetQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
           onPause={() => engineRef.current?.pauseGame()}
           onResume={() => engineRef.current?.resumeGame()}

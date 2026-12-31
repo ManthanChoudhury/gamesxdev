@@ -1,0 +1,100 @@
+name: Generate Enemy GLB Assets
+
+on:
+  push:
+    branches:
+      - feature/advanced-enemy-campaign-systems
+    paths:
+      - 'assets/blender/**'
+      - '.github/workflows/generate-enemy-assets.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: enemy-glb-generation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/advanced-enemy-campaign-systems
+          fetch-depth: 0
+
+      - name: Install Blender and exporter dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+          blender --version
+          PYTHONPATH=/usr/lib/python3/dist-packages blender --background --python-expr "import numpy; print('NumPy', numpy.__version__)"
+
+      - name: Generate enemy GLB assets
+        run: |
+          set -euo pipefail
+          PYTHONPATH=/usr/lib/python3/dist-packages blender --background --python assets/blender/build_enemy_assets.py
+
+      - name: Validate generated GLB files and embedded animations
+        run: |
+          python3 - <<'PY'
+          import json
+          import struct
+          from pathlib import Path
+
+          root = Path('public/models/enemies')
+          manifest = json.loads((root / 'manifest.json').read_text())
+          assets = manifest.get('assets', [])
+          expected = {
+              'idle', 'walk', 'run', 'attack', 'heavy_attack',
+              'hit_reaction', 'stagger', 'block', 'dodge', 'death',
+          }
+          assert len(assets) == 12, f'Expected 12 enemy assets, found {len(assets)}'
+
+          for asset in assets:
+              path = root / asset['file']
+              assert path.is_file(), f'Missing {path}'
+              data = path.read_bytes()
+              assert len(data) > 1024, f'GLB looks too small: {path}'
+              assert data[:4] == b'glTF', f'Invalid GLB magic: {path}'
+              version, total_length = struct.unpack_from('<II', data, 4)
+              assert version == 2, f'Unsupported GLB version {version}: {path}'
+              assert total_length == len(data), f'GLB length header mismatch: {path}'
+
+              offset = 12
+              gltf = None
+              while offset < len(data):
+                  chunk_length, chunk_type = struct.unpack_from('<II', data, offset)
+                  offset += 8
+                  chunk = data[offset:offset + chunk_length]
+                  assert len(chunk) == chunk_length, f'Truncated GLB chunk: {path}'
+                  if chunk_type == 0x4E4F534A:
+                      gltf = json.loads(chunk.decode('utf-8').rstrip(' \\0'))
+                      break
+                  offset += chunk_length
+
+              assert gltf is not None, f'Missing JSON chunk: {path}'
+              actual = {item.get('name', '').lower() for item in gltf.get('animations', [])}
+              missing = expected - actual
+              assert not missing, f'{path} missing embedded animations: {sorted(missing)}'
+              assert expected.issubset({name.lower() for name in asset.get('animations', [])}), (
+                  f'{path} manifest animation metadata is incomplete'
+              )
+
+          print(f'Validated {len(assets)} GLB files and {len(expected)} embedded animations per model')
+          PY
+
+      - name: Commit generated models to feature branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/models/enemies/*.glb public/models/enemies/manifest.json
+          if git diff --cached --quiet; then
+            echo 'No generated asset changes to commit.'
+            exit 0
+          fi
+          git commit -m 'assets: generate rigged enemy GLB models'
+          git push origin HEAD:feature/advanced-enemy-campaign-systems

@@ -6,7 +6,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
-import type { RangerSpec, TransformationTier } from '../types';
+import type { RangerId, RangerSpec, TransformationTier } from '../types';
 import { disposeHierarchyWithMaterials } from '../utils/dispose';
 import { applyCelOutline, applyRigCelOutline } from '../vfx/AnimeStyle';
 
@@ -38,7 +38,7 @@ function lerpAngle(current: number, target: number, alpha: number): number {
 }
 
 const SILHOUETTE_PROFILE: Record<
-  RangerSpec['id'],
+  RangerId,
   { chestW: number; chestD: number; limbScale: number; waistW: number; heroScale: number }
 > = {
   red: { chestW: 0.9, chestD: 0.52, limbScale: 1.0, waistW: 0.72, heroScale: 1.02 },
@@ -250,22 +250,19 @@ export class RangerRig {
     // Flowing Anime Accessories per Ranger (distinct silhouette!)
     this.scarfNode = new TransformNode(`${namePrefix}_scarf`, scene);
     this.scarfNode.parent = this.torso;
-    if (spec.id === 'red' || spec.id === 'yellow') {
-      // Heroic flowing anime scarf / twin speed ribbons
+    if (spec.id === 'red') {
+      // Heroic flowing anime scarf
       this.scarfNode.position = new Vector3(0, 0.96, -prof.chestD * 0.46);
-      const count = spec.id === 'yellow' ? 2 : 1;
-      for (let s = 0; s < count; s++) {
-        const ribbon = MeshBuilder.CreateBox(
-          `${namePrefix}_ribbon_${s}`,
-          { width: spec.id === 'yellow' ? 0.18 : 0.34, height: 1.18, depth: 0.05 },
-          scene
-        );
-        ribbon.position = new Vector3(count === 2 ? (s === 0 ? -0.18 : 0.18) : 0.12, -0.52, -0.16);
-        ribbon.rotation.x = 0.32;
-        ribbon.material = spec.id === 'red' ? this.secondaryMat : this.accentMat;
-        ribbon.parent = this.scarfNode;
-        this.armorParts.push(ribbon);
-      }
+      const ribbon = MeshBuilder.CreateBox(
+        `${namePrefix}_ribbon_0`,
+        { width: 0.34, height: 1.18, depth: 0.05 },
+        scene
+      );
+      ribbon.position = new Vector3(0.12, -0.52, -0.16);
+      ribbon.rotation.x = 0.32;
+      ribbon.material = this.secondaryMat;
+      ribbon.parent = this.scarfNode;
+      this.armorParts.push(ribbon);
     } else if (spec.id === 'black' || spec.id === 'gold') {
       // Imperial / Heavy battle cape
       this.scarfNode.position = new Vector3(0, 0.96, -prof.chestD * 0.5);
@@ -470,7 +467,7 @@ export class RangerRig {
       );
       pauldron.position = new Vector3(side * 0.06, 0.05, 0);
       pauldron.rotation.z = side * -0.25;
-      pauldron.material = spec.id === 'gold' ? this.accentMat : this.secondaryMat;
+      pauldron.material = this.secondaryMat;
       pauldron.parent = arm;
 
       const glove = MeshBuilder.CreateBox(
@@ -495,13 +492,6 @@ export class RangerRig {
     this.weaponNode.position = new Vector3(0, -0.72, 0.12);
     this.weaponNode.parent = this.rightArm;
     this.buildWeapon(scene, spec.weaponType, namePrefix, this.weaponNode);
-    if (spec.weaponType === 'dualblades') {
-      const offHand = new TransformNode(`${namePrefix}_weapon_off`, scene);
-      offHand.position = new Vector3(0, -0.72, 0.12);
-      offHand.parent = this.leftArm;
-      this.buildWeapon(scene, 'dualblades', `${namePrefix}_off`, offHand);
-      this.armorParts.push(...(offHand.getChildMeshes() as Mesh[]));
-    }
 
     // Aura ring & Shield bubble
     this.auraRing = MeshBuilder.CreateTorus(`${namePrefix}_aura`, { diameter: 2.0, thickness: 0.075, tessellation: 32 }, scene);
