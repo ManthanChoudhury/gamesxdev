@@ -12,6 +12,7 @@ export type EnemyAnimationState =
   | 'walk'
   | 'run'
   | 'attack'
+  | 'shoot'
   | 'heavyAttack'
   | 'hit'
   | 'stagger'
@@ -24,6 +25,7 @@ const ANIMATION_ALIASES: Record<EnemyAnimationState, string[]> = {
   walk: ['walk', 'walking', 'move'],
   run: ['run', 'running', 'sprint'],
   attack: ['attack', 'light_attack', 'melee'],
+  shoot: ['shoot', 'ranged_attack', 'fire', 'cast'],
   heavyAttack: ['heavy_attack', 'power_attack', 'slam'],
   hit: ['hit', 'hit_reaction', 'flinch'],
   stagger: ['stagger', 'stunned', 'guard_break'],
