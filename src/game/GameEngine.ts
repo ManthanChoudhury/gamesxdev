@@ -1461,6 +1461,7 @@ export class GameEngine {
         this.sound.playAttack(s.comboStep, false);
         this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, s.moveKind === 'sprint' ? 4.8 : 3.2 + (s.comboStep === 2 ? 1.2 : 0), 0.22);
         if (hasSocket) {
+          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, s.color, 1.45, 0.18, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, s.color, s.comboStep === 2 || s.moveKind === 'sprint' ? 7 : 4);
         }
         if (s.moveKind === 'sprint') {
@@ -1477,6 +1478,7 @@ export class GameEngine {
         this.vfx.shockwave(this._tmpStrikePos, s.color, isCharged ? 9.2 : 6.8, isCharged ? 0.52 : 0.42, isCharged ? 0.48 : 0.36);
         this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, isCharged ? 6.4 : 4.6);
         if (hasSocket) {
+          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, '#fde047', isCharged ? 2.1 : 1.75, 0.22, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fde047', isCharged ? 10 : 8);
         }
         if (isCharged) {
@@ -1494,6 +1496,7 @@ export class GameEngine {
         this.vfx.shockwave(this._tmpStrikePos, '#fde047', 9.2, 0.52, 0.48);
         this.vfx.animeCrossSlash(this._tmpStrikePos, this.playerYaw, '#ff5522', 6.4);
         if (hasSocket) {
+          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, '#fef08a', 2.35, 0.24, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fef08a', 10);
         }
         this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'ultimate');
