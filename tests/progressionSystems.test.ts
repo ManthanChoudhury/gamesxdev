@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import { DIFFICULTY_TUNING, getDifficultyTuning, sanitizeDifficulty } from '../src/game/progression/DifficultyManager.ts';
-import { evaluateMission, getMissionChallenges, getMissionTimeTarget, calculateMissionRank } from '../src/game/progression/MissionProgression.ts';
+import { evaluateMission, getMissionChallenges, getMissionTimeTarget, calculateMissionRank, getNewlyCompletedChallenges } from '../src/game/progression/MissionProgression.ts';
 import { ACHIEVEMENTS, getNewAchievements } from '../src/game/progression/AchievementManager.ts';
 import { calculateTacticalMoveVector } from '../src/game/entities/EnemyTactics.ts';
-import { BOSS_ENCOUNTER_PROFILES, getBossPhaseProfile, getWorldBossPattern } from '../src/game/entities/BossEncounterProfiles.ts';
+import { BOSS_ENCOUNTER_PROFILES, getBossHazardLayout, getBossPhaseProfile, getWorldBossPattern } from '../src/game/entities/BossEncounterProfiles.ts';
 import { sanitizeSaveData, SaveManager } from '../src/game/save/SaveManager.ts';
 
 function createMemoryStorage() {
@@ -53,6 +53,10 @@ describe('Mission evaluation and challenges', () => {
     assert.ok(result.challengeResults.some((challenge) => challenge.id === 'no-damage' && challenge.completed));
     assert.ok(result.challengeResults.some((challenge) => challenge.id === 'boss-breaker' && challenge.completed));
     assert.ok(result.bonusMorphCores > 0);
+    const firstTime = getNewlyCompletedChallenges(result.challengeResults, []);
+    const replay = getNewlyCompletedChallenges(result.challengeResults, firstTime.challenges.map((challenge) => challenge.id));
+    assert.ok(firstTime.bonusMorphCores > 0);
+    assert.equal(replay.bonusMorphCores, 0);
   });
 
   it('keeps lower ranks when damage/time performance degrades', () => {
@@ -123,6 +127,11 @@ describe('World boss encounter profiles', () => {
     }
     assert.equal(getBossPhaseProfile('final', 3).title, 'EMPEROR ETERNAL');
     assert.equal(getWorldBossPattern('earth', 'slam', 2), 'charge');
+    const desert = getBossHazardLayout('desert', 2);
+    const final = getBossHazardLayout('final', 3);
+    assert.equal(desert.length, 5);
+    assert.ok(final.some((hazard) => hazard.anchor === 'boss'));
+    assert.ok(final.every((hazard) => hazard.radius > 0 && hazard.delaySeconds > 0));
   });
 });
 
