@@ -49,6 +49,9 @@ export interface EnemyEntity {
   attackCooldown: number;
   windupTimer: number;
   windupDuration: number;
+  attackMotionTimer: number;
+  phaseTransitionTimer: number;
+  phaseRevealVulnerability: number;
   baseCooldown: number;
   hurtTimer: number;
   hitFlashMat: PBRMetallicRoughnessMaterial;
@@ -91,7 +94,7 @@ export function createEnemy(
   scene: Scene,
   kind: EnemyKind,
   pos: Vector3,
-  opts?: { hp?: number; scale?: number; name?: string; isGiant?: boolean }
+  opts?: { hp?: number; scale?: number; name?: string; isGiant?: boolean; damageScale?: number; speedScale?: number; windupScale?: number }
 ): EnemyEntity {
   const id = nextEnemyId++;
   const spec = ENEMY_ARCHETYPES[kind];
@@ -365,10 +368,10 @@ export function createEnemy(
     poise: spec.poise,
     maxPoise: spec.poise,
     staggerTimer: 0,
-    speed: spec.speed,
+    speed: spec.speed * Math.max(0.5, opts?.speedScale ?? 1),
     attackRange: spec.isBossTier ? (opts?.isGiant ? spec.attackRange * 1.15 : spec.attackRange) : spec.attackRange,
     preferredDist: spec.preferredDist,
-    damage: spec.damage,
+    damage: Math.max(1, Math.round(spec.damage * Math.max(0.5, opts?.damageScale ?? 1))),
     radius: scale * 0.9,
     scale,
     isGiant: Boolean(opts?.isGiant),
@@ -383,7 +386,10 @@ export function createEnemy(
     vulnerableTimer: 0,
     attackCooldown: 0.75 + Math.random() * 0.65,
     windupTimer: 0,
-    windupDuration: spec.windup,
+    windupDuration: spec.windup * Math.max(0.5, opts?.windupScale ?? 1),
+    attackMotionTimer: 0,
+    phaseTransitionTimer: 0,
+    phaseRevealVulnerability: 0,
     baseCooldown: spec.cooldown,
     hurtTimer: 0,
     hitFlashMat: armorMat,
