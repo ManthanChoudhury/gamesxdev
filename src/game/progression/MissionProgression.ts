@@ -130,6 +130,16 @@ export function evaluateMissionChallenges(
   });
 }
 
+export function getNewlyCompletedChallenges(
+  results: MissionChallengeResult[],
+  previouslyCompletedIds: string[]
+): { challenges: MissionChallengeResult[]; bonusMorphCores: number } {
+  const previous = new Set(previouslyCompletedIds);
+  const challenges = results.filter((result) => result.completed && !previous.has(result.id));
+  const bonusMorphCores = challenges.reduce((total, challenge) => total + challenge.morphCores, 0);
+  return { challenges, bonusMorphCores };
+}
+
 export function calculateMissionRank(
   metrics: MissionRunMetrics,
   timeTargetSeconds: number
