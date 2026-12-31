@@ -616,9 +616,9 @@ export class RedRangerGlbRig {
     this.shieldBubble.setEnabled(active);
   }
 
-  public playClip(name: string, loop?: boolean, speed?: number) {
+  public playClip(name: string, loop?: boolean, speed?: number, forceRestart = false) {
     const spec = CLIP_SPECS[name as RangerClipName];
-    this.transitionTo(name, speed ?? spec?.defaultSpeed ?? 1.0, false, loop);
+    this.transitionTo(name, speed ?? spec?.defaultSpeed ?? 1.0, forceRestart, loop);
   }
 
   private transitionTo(name: string, speed: number, forceRestart = false, loopOverride?: boolean) {
