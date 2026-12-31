@@ -1723,13 +1723,18 @@ export class GameEngine {
       metrics,
       completedMissionCount: Object.keys(saved.completedLevels).length,
     }, saved.achievementIds);
+    const previouslyCompletedChallenges = new Set(saved.missionRecords[this.levelSpec.level]?.completedChallenges ?? []);
+    const newlyCompletedChallenges = evaluation.challengeResults.filter(
+      (challenge) => challenge.completed && !previouslyCompletedChallenges.has(challenge.id)
+    );
+    const newChallengeCores = newlyCompletedChallenges.reduce((total, challenge) => total + challenge.morphCores, 0);
 
     const persisted = SaveManager.recordMissionResult(this.levelSpec.level, {
       rank: evaluation.rank,
       elapsedSeconds: this.elapsed,
       completedChallenges: evaluation.challengeResults.filter((challenge) => challenge.completed).map((challenge) => challenge.id),
       achievementIds: achievements.map((achievement) => achievement.id),
-      bonusMorphCores: evaluation.bonusMorphCores,
+      bonusMorphCores: newChallengeCores,
     });
     const bonusCores = persisted.bossRewardCores + persisted.challengeRewardCores;
     const totalCores = coresEarned + bonusCores;
