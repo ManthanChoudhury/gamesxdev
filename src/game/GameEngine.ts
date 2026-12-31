@@ -22,7 +22,7 @@ import {
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
 import { getNewAchievements } from './progression/AchievementManager';
 import { getDifficultyTuning, type DifficultyId } from './progression/DifficultyManager';
-import { evaluateMission } from './progression/MissionProgression';
+import { evaluateMission, getNewlyCompletedChallenges } from './progression/MissionProgression';
 import { RED_RANGER } from './data/rangers';
 import {
   assignAttackTokens,
@@ -1724,11 +1724,10 @@ export class GameEngine {
       metrics,
       completedMissionCount: Object.keys(saved.completedLevels).length,
     }, saved.achievementIds);
-    const previouslyCompletedChallenges = new Set(saved.missionRecords[this.levelSpec.level]?.completedChallenges ?? []);
-    const newlyCompletedChallenges = evaluation.challengeResults.filter(
-      (challenge) => challenge.completed && !previouslyCompletedChallenges.has(challenge.id)
+    const { bonusMorphCores: newChallengeCores } = getNewlyCompletedChallenges(
+      evaluation.challengeResults,
+      saved.missionRecords[this.levelSpec.level]?.completedChallenges ?? []
     );
-    const newChallengeCores = newlyCompletedChallenges.reduce((total, challenge) => total + challenge.morphCores, 0);
 
     const persisted = SaveManager.recordMissionResult(this.levelSpec.level, {
       rank: evaluation.rank,
