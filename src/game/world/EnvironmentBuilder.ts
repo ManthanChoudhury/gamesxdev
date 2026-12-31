@@ -439,6 +439,79 @@ export function buildEnvironment(
     obstacles.push({ x: ox, z: oz, radius: 2.3 });
   }
 
+  // Mid-range biome landmark sections: intentionally placed within combat reach.
+  // These multi-part structures let heavy attacks visibly break world architecture,
+  // while the far skyline remains a lightweight backdrop.
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2 + Math.PI / 12;
+    const distance = 35.5;
+    const x = Math.cos(angle) * distance;
+    const z = Math.sin(angle) * distance;
+    const height = world.id === 'frozen' ? 9.5 : world.id === 'fortress' ? 8.5 : 7.5;
+    const landmarkRoot = new TransformNode(`destructible_landmark_${i}`, scene);
+    landmarkRoot.position.set(x, 0, z);
+    landmarkRoot.rotation.y = -angle;
+    landmarkRoot.parent = root;
+    const parts: Mesh[] = [];
+    const addLandmarkPart = (mesh: Mesh, y: number, offsetX = 0, offsetZ = 0) => {
+      mesh.position.set(offsetX, y, offsetZ);
+      mesh.parent = landmarkRoot;
+      parts.push(mesh);
+      if (quality !== 'performance') shadowGenerator.addShadowCaster(mesh);
+    };
+
+    if (world.id === 'earth') {
+      addLandmarkPart(MeshBuilder.CreateBox(`earth_landmark_base_${i}`, { width: 4.8, height: 0.9, depth: 2.8 }, scene), 0.45);
+      addLandmarkPart(MeshBuilder.CreateBox(`earth_landmark_facade_${i}`, { width: 3.8, height: height, depth: 1.0 }, scene), height / 2 + 0.8);
+      addLandmarkPart(MeshBuilder.CreateBox(`earth_landmark_sign_${i}`, { width: 2.6, height: 0.65, depth: 0.28 }, scene), height * 0.72, 0, -0.62);
+    } else if (world.id === 'desert') {
+      addLandmarkPart(MeshBuilder.CreateCylinder(`desert_landmark_plinth_${i}`, { height: 1.0, diameterTop: 4.0, diameterBottom: 4.8, tessellation: 4 }, scene), 0.5);
+      const obelisk = MeshBuilder.CreateCylinder(`desert_landmark_obelisk_${i}`, { height, diameterTop: 0.55, diameterBottom: 2.8, tessellation: 4 }, scene);
+      obelisk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
+      addLandmarkPart(obelisk, height / 2 + 0.8);
+      addLandmarkPart(MeshBuilder.CreateBox(`desert_landmark_inscription_${i}`, { width: 1.9, height: 2.2, depth: 0.18 }, scene), height * 0.55, 0, -1.1);
+    } else if (world.id === 'frozen') {
+      addLandmarkPart(MeshBuilder.CreateCylinder(`frozen_landmark_base_${i}`, { height: 0.8, diameter: 4.0, tessellation: 6 }, scene), 0.4);
+      const crystal = MeshBuilder.CreatePolyhedron(`frozen_landmark_crystal_${i}`, { type: 1, size: 2.1 }, scene);
+      crystal.scaling.y = 2.0;
+      addLandmarkPart(crystal, height * 0.58);
+      const shard = MeshBuilder.CreatePolyhedron(`frozen_landmark_shard_${i}`, { type: 1, size: 1.0 }, scene);
+      shard.scaling.y = 1.6;
+      shard.rotation.z = 0.38;
+      addLandmarkPart(shard, height + 1.5, 1.25, 0);
+    } else if (world.id === 'fortress') {
+      addLandmarkPart(MeshBuilder.CreateBox(`fortress_landmark_base_${i}`, { width: 4.8, height: 1.0, depth: 4.0 }, scene), 0.5);
+      addLandmarkPart(MeshBuilder.CreateBox(`fortress_landmark_buttress_${i}`, { width: 3.2, height, depth: 2.8 }, scene), height / 2 + 0.8);
+      const crown = MeshBuilder.CreateCylinder(`fortress_landmark_crown_${i}`, { height: 1.8, diameterTop: 0.35, diameterBottom: 3.2, tessellation: 4 }, scene);
+      addLandmarkPart(crown, height + 1.8);
+    } else if (world.id === 'galactic') {
+      addLandmarkPart(MeshBuilder.CreateCylinder(`galactic_landmark_base_${i}`, { height: 0.8, diameter: 4.0, tessellation: 12 }, scene), 0.4);
+      addLandmarkPart(MeshBuilder.CreateBox(`galactic_landmark_pylon_${i}`, { width: 1.8, height, depth: 1.8 }, scene), height / 2 + 0.8);
+      const ring = MeshBuilder.CreateTorus(`galactic_landmark_ring_${i}`, { diameter: 4.2, thickness: 0.24, tessellation: 20 }, scene);
+      addLandmarkPart(ring, height * 0.7);
+    } else {
+      addLandmarkPart(MeshBuilder.CreateBox(`final_landmark_base_${i}`, { width: 4.0, height: 0.8, depth: 4.0 }, scene), 0.4);
+      const monolith = MeshBuilder.CreatePolyhedron(`final_landmark_monolith_${i}`, { type: 1, size: 2.0 }, scene);
+      monolith.scaling.y = 2.0;
+      addLandmarkPart(monolith, height * 0.58);
+      const shard = MeshBuilder.CreatePolyhedron(`final_landmark_shard_${i}`, { type: 2, size: 1.0 }, scene);
+      shard.rotation.set(0.35, 0.4, -0.5);
+      addLandmarkPart(shard, height + 1.1, 1.4, 0);
+    }
+
+    destructionSystem.register({
+      id: `${world.id}_landmark_section_${i}`,
+      root: landmarkRoot,
+      parts,
+      maxHealth: world.id === 'fortress' ? 360 : world.id === 'final' ? 340 : 310,
+      resistance: world.id === 'fortress' ? 1.35 : world.id === 'desert' ? 1.2 : 1.1,
+      radius: 3.8,
+      baseColor: Color3.FromHexString(world.palette.buildingBase),
+      accentColor: Color3.FromHexString(world.palette.accent),
+    });
+    obstacles.push({ x, z, radius: 2.8 });
+  }
+
   // --- World-Unique Horizon Architecture & Landmarks ---
   const bTex = createBuildingTexture(scene, world);
   const bMat = new PBRMetallicRoughnessMaterial(`bmat_${world.id}`, scene);
