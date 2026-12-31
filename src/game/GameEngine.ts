@@ -1065,7 +1065,7 @@ export class GameEngine {
     this.vfx.shockwave(this.playerPos, spec.emissiveColor, 8 + nextTier * 2, 0.65, 0.4);
     this.shakeIntensity = 0.25 + nextTier * 0.08;
     this.showBanner(`${TRANSFORMATION_NAMES[nextTier]} MODE!`, `${spec.name} power escalated`, spec.emissiveColor);
-    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 18 * nextTier, true, 'special');
+    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 18 * nextTier, true, 'special', false);
   }
 
   private trySummonZord() {
@@ -1373,7 +1373,7 @@ export class GameEngine {
           );
         });
         this.vfx.slashArc(this.playerPos, this.playerYaw, '#ff5522', 6.5, 0.35);
-        this.damageEnemiesInRadius(this.playerPos, 6.5, Math.round(baseDmg * 0.65), true);
+        this.damageEnemiesInRadius(this.playerPos, 6.5, Math.round(baseDmg * 0.65), true, this.isZordActive ? 'zord' : 'special');
       }
     } else if (spec.id === 'blue') {
       // Aegis Barrier + 2 Orbiting Arc Shock Drones
@@ -1381,7 +1381,7 @@ export class GameEngine {
       this.rangerRig?.setShieldActive(true);
       this.spawnShockDrones();
       this.vfx.shockwave(this.playerPos, '#38bdf8', 9.5, 0.48, 0.38);
-      this.damageEnemiesInRadius(this.playerPos, 9.5, Math.round(baseDmg * 0.7), true);
+      this.damageEnemiesInRadius(this.playerPos, 9.5, Math.round(baseDmg * 0.7), true, 'special');
       this.showBanner('AEGIS BARRIER + DRONES', 'Shield online · 2 Shock Drones deployed!', spec.emissiveColor);
     } else if (spec.id === 'yellow') {
       // Tempest Dash: chain lightning blitz across up to 4 enemies
@@ -1416,7 +1416,7 @@ export class GameEngine {
       this.vfx.shockwave(this.playerPos, '#fb923c', 15, 0.65, 0.58);
       this.vfx.pillar(this.playerPos, '#f59e0b', 3.4, 16, 0.5);
       this.shakeIntensity = 0.65;
-      this.damageEnemiesInRadius(this.playerPos, 15, Math.round(baseDmg * 1.4), true);
+      this.damageEnemiesInRadius(this.playerPos, 15, Math.round(baseDmg * 1.4), true, 'special');
       this.showBanner('TECTONIC SLAM', 'Heavy seismic shockwave!', spec.emissiveColor);
     } else if (spec.id === 'pink') {
       // Sanctuary Pulse: team heal + 5 starlight bolts aimed at nearby foes
@@ -1517,7 +1517,7 @@ export class GameEngine {
     this.vfx.pillar(this.playerPos, spec.emissiveColor, 5.4, 44, 1.2);
     this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
     this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, spec.emissiveColor, this.isMegazordActive ? 12 : 7);
-    this.damageEnemiesInRadius(this.playerPos, 22, dmg, true);
+    this.damageEnemiesInRadius(this.playerPos, 22, dmg, true, this.isMegazordActive ? 'megazord' : 'ultimate');
     this.enemies.forEach((e) => {
       this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), spec.emissiveColor, 0.95, 0.48);
     });
@@ -1623,9 +1623,10 @@ export class GameEngine {
     radius: number,
     amount: number,
     knockback: boolean,
-    category: EnvironmentDamageCategory = 'light'
+    category: EnvironmentDamageCategory = 'light',
+    affectEnvironment = true
   ) {
-    this.env?.damage(center, radius, amount, category);
+    if (affectEnvironment) this.env?.damage(center, radius, amount, category);
     let hitAny = false;
     // Also shatter destructible Energon crates inside the arena!
     if (this.env) {
@@ -1986,7 +1987,7 @@ export class GameEngine {
         this.vfx.pillar(this.playerPos, spec.emissiveColor, 2.5 + this.tier * 0.5, 32, 0.85);
         this.vfx.shockwave(this.playerPos, spec.emissiveColor, 8 + this.tier * 2, 0.65, 0.4);
         this.shakeIntensity = 0.28 + this.tier * 0.08;
-        this.damageEnemiesInRadius(this.playerPos, 6 + this.tier * 2, 18 * this.tier, true);
+        this.damageEnemiesInRadius(this.playerPos, 6 + this.tier * 2, 18 * this.tier, true, 'special');
       }
       if (this.morphTimer <= 0 && this.phase === 'morphing') this.phase = 'playing';
     }
