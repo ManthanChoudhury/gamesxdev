@@ -39,6 +39,7 @@ import { PerfMonitor } from './perf/PerfMonitor';
 import { VfxManager } from './vfx/VfxManager';
 import type { GraphicsQuality } from './vfx/AnimeStyle';
 import { buildEnvironment, type EnvironmentHandle } from './world/EnvironmentBuilder';
+import type { EnvironmentDamageCategory } from './world/EnvironmentDestructionSystem';
 
 interface ShockDrone {
   mesh: Mesh;
@@ -1064,7 +1065,7 @@ export class GameEngine {
     this.vfx.shockwave(this.playerPos, spec.emissiveColor, 8 + nextTier * 2, 0.65, 0.4);
     this.shakeIntensity = 0.25 + nextTier * 0.08;
     this.showBanner(`${TRANSFORMATION_NAMES[nextTier]} MODE!`, `${spec.name} power escalated`, spec.emissiveColor);
-    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 18 * nextTier, true);
+    this.damageEnemiesInRadius(this.playerPos, 6 + nextTier * 2, 18 * nextTier, true, 'special');
   }
 
   private trySummonZord() {
@@ -1094,7 +1095,7 @@ export class GameEngine {
     this.vfx.shockwave(this.playerPos, spec.zord.emissiveColor, 16, 0.85, 0.55);
     this.shakeIntensity = 0.75;
     this.showBanner(`${spec.zord.name.toUpperCase()} ONLINE!`, `${spec.zord.weaponName} engaged`, spec.zord.emissiveColor);
-    this.damageEnemiesInRadius(this.playerPos, 14, 95, true);
+    this.damageEnemiesInRadius(this.playerPos, 14, 95, true, 'zord');
   }
 
   private tryCombineMegazord() {
@@ -1136,7 +1137,7 @@ export class GameEngine {
     this.shakeIntensity = 1.1;
     this.hp = Math.min(this.maxHp, this.hp + 45);
     this.showBanner('MEGAZORD ONLINE!', 'All 5 Zords Combined — Power Sword Armed!', '#fef08a');
-    this.damageEnemiesInRadius(this.playerPos, 18, 150, true);
+    this.damageEnemiesInRadius(this.playerPos, 18, 150, true, 'megazord');
   }
 
   private tryAttack(heavy: boolean) {
@@ -1164,7 +1165,7 @@ export class GameEngine {
       }
       this.vfx.shockwave(strikePos, heavy ? '#f97316' : '#38bdf8', heavy ? 14 : 10, 0.45, 0.46);
       this.shakeIntensity = heavy ? 0.58 : 0.32;
-      this.damageEnemiesInRadius(strikePos, heavy ? 14 : 10.5, heavy ? 195 : 112 + this.comboStep * 24, heavy || this.comboStep === 2);
+      this.damageEnemiesInRadius(strikePos, heavy ? 14 : 10.5, heavy ? 195 : 112 + this.comboStep * 24, heavy || this.comboStep === 2, 'megazord');
       return;
     }
 
@@ -1185,7 +1186,7 @@ export class GameEngine {
       if (heavy) {
         const stompPos = this.playerPos.add(forward.scale(5));
         this.vfx.shockwave(stompPos, spec.zord.emissiveColor, 11, 0.5, 0.4);
-        this.damageEnemiesInRadius(stompPos, 11, 115, true);
+        this.damageEnemiesInRadius(stompPos, 11, 115, true, 'zord');
       } else {
         this.spawnProjectile(this.playerPos.add(new Vector3(0, 3.4, 0)).add(forward.scale(3)), forward.scale(38), true, 68, spec.zord.emissiveColor, 1.3);
       }
@@ -1298,12 +1299,12 @@ export class GameEngine {
       this.vfx.shockwave(slamPos, spec.emissiveColor, 6.8, 0.42, 0.36);
       this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, spec.emissiveColor, 4.6);
       this.shakeIntensity = 0.28;
-      this.damageEnemiesInRadius(slamPos, 6.8, dmg, true);
+      this.damageEnemiesInRadius(slamPos, 6.8, dmg, true, 'heavy');
     } else {
       this.sound.playAttack(currentStep, false);
       const hitPos = this.playerPos.add(forward.scale(2.2));
       this.vfx.slashArc(this.playerPos, this.playerYaw, spec.emissiveColor, 3.2 + (currentStep === 2 ? 1.2 : 0), 0.2);
-      this.damageEnemiesInRadius(hitPos, spec.attackRange * (currentStep === 2 ? 1.25 : 1.0), dmg, currentStep === 2);
+      this.damageEnemiesInRadius(hitPos, spec.attackRange * (currentStep === 2 ? 1.25 : 1.0), dmg, currentStep === 2, 'light');
       this.playerPos.addInPlace(forward.scale(0.55));
     }
   }
@@ -1527,7 +1528,7 @@ export class GameEngine {
     this.shakeIntensity = 0.42;
     this.vfx.shockwave(this.playerPos, color, 9, 0.45, 0.4);
     this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, color, 5.2);
-    this.damageEnemiesInRadius(this.playerPos, 9, dmg, true);
+    this.damageEnemiesInRadius(this.playerPos, 9, dmg, true, 'aerial');
     this.addFloatingText(this.playerPos.add(new Vector3(0, 2.8, 0)), 'AERIAL SLAM!', color, true);
   }
 
@@ -1557,7 +1558,7 @@ export class GameEngine {
         if (hasSocket) {
           this.vfx.sparkBurst(this._tmpWeaponPos, s.color, s.comboStep === 2 ? 7 : 4);
         }
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, s.knockback);
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, s.knockback, 'light');
       } else if (s.kind === 'heavy') {
         this.sound.playHeavy();
         this.vfx.shockwave(this._tmpStrikePos, s.color, 6.8, 0.42, 0.36);
@@ -1566,7 +1567,7 @@ export class GameEngine {
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fde047', 9);
         }
         this.shakeIntensity = 0.28;
-        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true);
+        this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.kind === 'finisher' ? 'ultimate' : 'heavy');
       } else if (s.kind === 'finisher') {
         this.sound.playUltimate();
         this.impactFlashTimer = 0.14;
@@ -1591,13 +1592,13 @@ export class GameEngine {
         });
         this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 6.5, 0.35);
         this.shakeIntensity = 0.35;
-        this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.65), true);
+        this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.65), true, 'special');
       } else if (s.kind === 'ultimate') {
         this.shakeIntensity = 0.9;
         this.vfx.pillar(this.playerPos, s.color, 5.4, 44, 1.2);
         this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
         this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, 7);
-        this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true);
+        this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true, 'ultimate');
         this.enemies.forEach((e) => {
           this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), s.color, 0.95, 0.48);
         });
@@ -1617,7 +1618,14 @@ export class GameEngine {
     this.projectiles.push({ mesh: sphere, position: pos.clone(), velocity: vel, fromPlayer, damage, color, life });
   }
 
-  private damageEnemiesInRadius(center: Vector3, radius: number, amount: number, knockback: boolean) {
+  private damageEnemiesInRadius(
+    center: Vector3,
+    radius: number,
+    amount: number,
+    knockback: boolean,
+    category: EnvironmentDamageCategory = 'light'
+  ) {
+    this.env?.damage(center, radius, amount, category);
     let hitAny = false;
     // Also shatter destructible Energon crates inside the arena!
     if (this.env) {
@@ -2264,6 +2272,7 @@ export class GameEngine {
             } else {
               this.vfx.shockwave(e.position, '#ef4444', e.attackRange * 1.05, 0.42, 0.35);
               this.env?.impact(e.position, Math.min(7.5, e.attackRange * 0.62), 1.55);
+              this.env?.damage(e.position, e.attackRange * 0.62, e.damage, 'boss');
               if (dist <= e.attackRange + (this.isMegazordActive ? 2.2 : 1.0)) {
                 this.damagePlayer(e.damage);
               }
@@ -2271,6 +2280,7 @@ export class GameEngine {
             }
           } else {
             this.vfx.shockwave(e.position, e.kind === 'elite' ? '#38bdf8' : e.kind === 'assassin' ? '#f43f5e' : '#f97316', e.attackRange * 0.9, 0.35, 0.25);
+            this.env?.damage(e.position, e.attackRange * 0.72, e.damage, 'enemy');
             if (dist <= e.attackRange + (this.isMegazordActive ? 2.2 : 1.0)) {
               this.damagePlayer(e.damage);
             }
@@ -2317,6 +2327,7 @@ export class GameEngine {
           const e = this.enemies[j];
           if (Vector3.Distance(new Vector3(p.position.x, 0, p.position.z), new Vector3(e.position.x, 0, e.position.z)) < e.radius + 1.2) {
             this.applyDamageToEnemy(e, j, p.damage, false);
+            this.env?.damage(p.position, 1.8, p.damage, 'projectile');
             hit = true;
             break;
           }
