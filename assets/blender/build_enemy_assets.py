@@ -40,6 +40,7 @@ ANIMATION_FRAMES = {
     "run": [1, 6, 12, 18, 24, 30],
     "attack": [1, 7, 12, 17, 24, 30],
     "heavy_attack": [1, 8, 14, 20, 26, 30],
+    "shoot": [1, 5, 10, 15, 20, 25, 30],
     "hit_reaction": [1, 5, 12, 20, 30],
     "stagger": [1, 8, 16, 24, 30],
     "block": [1, 8, 16, 24, 30],
@@ -128,12 +129,13 @@ def make_rig(name: str, flying: bool = False):
 
 
 def attach_primitive(armature, bone_name: str, shape: str, name: str, location, dimensions, material, rotation=(0, 0, 0)):
-    if shape == "sphere":
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, location=location)
+    """Create a weighted armor part with softened silhouettes and clean normals."""
+    if shape in ("sphere", "capsule"):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, location=location)
     elif shape == "cylinder":
-        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1, depth=1, location=location)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1, depth=1, location=location)
     elif shape == "cone":
-        bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=1, radius2=0.08, depth=1, location=location)
+        bpy.ops.mesh.primitive_cone_add(vertices=20, radius1=1, radius2=0.06, depth=1, location=location)
     else:
         bpy.ops.mesh.primitive_cube_add(size=1, location=location)
     obj = bpy.context.object
@@ -141,6 +143,26 @@ def attach_primitive(armature, bone_name: str, shape: str, name: str, location, 
     obj.dimensions = dimensions
     obj.rotation_euler = rotation
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+    # Rounded hard-surface armor keeps the anime silhouette but removes the toy-block edges.
+    if shape not in ("sphere", "capsule", "cylinder", "cone"):
+        bevel = obj.modifiers.new("Armor_Edge_Bevel", "BEVEL")
+        bevel.width = max(0.018, min(dimensions) * 0.17)
+        bevel.segments = 3
+        bevel.profile = 0.5
+        bevel.limit_method = "ANGLE"
+        bevel.harden_normals = True
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=bevel.name)
+
+    if shape in ("sphere", "capsule", "cylinder"):
+        for polygon in obj.data.polygons:
+            polygon.use_smooth = True
+    weighted = obj.modifiers.new("Armor_Weighted_Normals", "WEIGHTED_NORMAL")
+    weighted.keep_sharp = True
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.modifier_apply(modifier=weighted.name)
+
     obj.data.materials.append(material)
     group = obj.vertex_groups.new(name=bone_name)
     group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
@@ -167,23 +189,39 @@ def build_body(armature, kind, armor, accent):
     height = 1.2
     if kind in ("brute", "berserker", "miniboss", "boss", "finalboss"):
         width, height = 1.48, 1.45
-    part("spine", "cube", "Chest", (0, 0, 1.48), (width, 0.62, height))
-    part("spine", "cube", "Pelvis", (0, 0, 0.83), (0.88, 0.52, 0.48))
-    part("head", "cube", "Helmet", (0, 0, 2.32), (0.72, 0.62, 0.68))
-    part("head", "cube", "Visor", (0, -0.32, 2.36), (0.58, 0.09, 0.17), accent)
+    # Layered silhouette: rounded torso armor, sculpted helmet, tapered limbs and visible trim.
+    part("spine", "rounded_box", "Chest", (0, 0, 1.48), (width, 0.62, height))
+    part("spine", "rounded_box", "Pelvis", (0, 0, 0.83), (0.88, 0.52, 0.48))
+    part("head", "capsule", "Helmet_Dome", (0, 0, 2.32), (0.74, 0.66, 0.72))
+    part("head", "rounded_box", "Visor_Frame", (0, -0.34, 2.37), (0.64, 0.16, 0.23), armor)
+    part("head", "capsule", "Energy_Visor", (0, -0.405, 2.39), (0.52, 0.055, 0.12), accent)
+    part("head", "rounded_box", "Jaw_Guard", (0, -0.31, 2.12), (0.48, 0.22, 0.18), armor)
+    part("spine", "rounded_box", "Collar_Trim", (0, -0.34, 1.99), (width * 0.78, 0.13, 0.18), accent)
+    part("spine", "rounded_box", "Chest_Chevron", (0, -0.35, 1.25), (width * 0.64, 0.12, 0.22), accent)
     for side, sign in (("L", -1), ("R", 1)):
-        part(f"thigh.{side}", "cube", f"Thigh_{side}", (sign * 0.28, 0, 0.62), (0.42, 0.48, 0.62))
-        part(f"shin.{side}", "cube", f"Shin_{side}", (sign * 0.3, -0.02, 0.22), (0.4, 0.5, 0.44))
-        part(f"upper_arm.{side}", "cube", f"Shoulder_{side}", (sign * 0.74, 0, 1.65), (0.62, 0.68, 0.58))
-        part(f"forearm.{side}", "cube", f"Forearm_{side}", (sign * 0.94, -0.02, 1.12), (0.42, 0.48, 0.66))
-    part("spine", "sphere", "Power_Core", (0, -0.36, 1.55), (0.32, 0.16, 0.38), accent)
+        part(f"thigh.{side}", "capsule", f"Thigh_{side}", (sign * 0.28, 0, 0.62), (0.48, 0.54, 0.72))
+        part(f"shin.{side}", "capsule", f"Shin_{side}", (sign * 0.3, -0.02, 0.22), (0.43, 0.54, 0.52))
+        part(f"shin.{side}", "rounded_box", f"Greave_{side}", (sign * 0.3, -0.29, 0.22), (0.34, 0.12, 0.36), accent)
+        part(f"thigh.{side}", "capsule", f"Knee_Guard_{side}", (sign * 0.3, -0.3, 0.48), (0.3, 0.16, 0.28), accent)
+        part(f"upper_arm.{side}", "capsule", f"Shoulder_{side}", (sign * 0.74, 0, 1.65), (0.72, 0.76, 0.68))
+        part(f"upper_arm.{side}", "rounded_box", f"Pauldron_Trim_{side}", (sign * 0.76, -0.31, 1.75), (0.48, 0.14, 0.2), accent)
+        part(f"forearm.{side}", "capsule", f"Forearm_{side}", (sign * 0.94, -0.02, 1.12), (0.48, 0.54, 0.72))
+        part(f"forearm.{side}", "capsule", f"Elbow_Guard_{side}", (sign * 0.94, -0.29, 1.34), (0.28, 0.16, 0.27), accent)
+        part("root", "rounded_box", f"Boot_{side}", (sign * 0.3, -0.12, 0.05), (0.48, 0.72, 0.18))
+    part("spine", "capsule", "Power_Core", (0, -0.39, 1.55), (0.36, 0.18, 0.42), accent)
+    part("spine", "rounded_box", "Back_Reactor", (0, 0.36, 1.55), (0.62, 0.2, 0.78), armor)
+    part("spine", "capsule", "Reactor_Light", (0, 0.48, 1.56), (0.26, 0.06, 0.5), accent)
 
     if kind in ("brute", "berserker", "commander", "miniboss", "boss", "finalboss"):
         horn_height = 1.05 if kind in ("boss", "finalboss") else 0.72
         part("head", "cone", "Horn_L", (-0.42, 0, 2.78), (0.28, 0.32, horn_height), accent, (0, -0.35, -0.28))
         part("head", "cone", "Horn_R", (0.42, 0, 2.78), (0.28, 0.32, horn_height), accent, (0, 0.35, 0.28))
 
-    if kind == "blaster":
+    if kind == "trooper":
+        part("forearm.R", "rounded_box", "Ion_Baton", (1.0, -0.55, 1.12), (0.18, 0.14, 1.12), accent, (0.28, 0, 0))
+        part("root", "rounded_box", "Back_Fin_L", (-0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, -0.18, -0.24))
+        part("root", "rounded_box", "Back_Fin_R", (0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, 0.18, 0.24))
+    elif kind == "blaster":
         part("forearm.R", "cylinder", "Plasma_Cannon", (0.98, -0.55, 1.2), (0.28, 1.2, 0.28), accent, (math.pi / 2, 0, 0))
     elif kind == "assassin":
         part("forearm.L", "cube", "Left_Dagger", (-1.0, -0.52, 1.0), (0.08, 0.95, 0.12), accent, (0.45, 0, 0))
@@ -231,6 +269,15 @@ def animate_rig(armature, kind):
             strength = math.sin((frame / 30.0) * math.pi)
             return {"upper_arm.R": (-strength * 2.0, 0, 0), "forearm.R": (-strength * 0.85, 0, 0),
                     "spine": (strength * 0.28, 0, strength * 0.3)}
+        if action_name == "shoot":
+            strength = math.sin((frame / 30.0) * math.pi)
+            if kind == "flyer":
+                return {"wing.L": (0, 0, -strength * 0.2), "wing.R": (0, 0, strength * 0.2),
+                        "spine": (-strength * 0.18, 0, 0), "head": (strength * 0.08, 0, 0)}
+            return {"upper_arm.R": (-0.72 - strength * 0.34, 0, 0),
+                    "forearm.R": (-0.28 - strength * 0.22, 0, 0),
+                    "upper_arm.L": (-0.42 - strength * 0.16, 0, 0),
+                    "spine": (-strength * 0.12, 0, 0), "head": (strength * 0.06, 0, 0)}
         if action_name == "hit_reaction":
             strength = math.sin((frame / 30.0) * math.pi)
             return {"spine": (strength * 0.45, 0, -strength * 0.35), "head": (strength * 0.2, 0, 0)}
