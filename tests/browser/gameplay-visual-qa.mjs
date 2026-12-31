@@ -149,6 +149,15 @@ try {
     const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
     const enemy = game.enemies.find((entry) => entry.kind === 'blaster' && entry.glbRig);
     if (!enemy) throw new Error('No loaded Blaster enemy found');
+    // The staged light/heavy demo can legitimately hit and stagger the nearby Blaster.
+    // Clear those combat states so this ranged-fire assertion is deterministic.
+    enemy.staggerTimer = 0;
+    enemy.hurtTimer = 0;
+    enemy.poise = enemy.maxPoise;
+    enemy.velocity.set(0, 0, 0);
+    enemy.attackMotionTimer = 0;
+    enemy.phaseTransitionTimer = 0;
+    enemy.shotTimer = 0;
     enemy.windupTimer = 0.015;
     enemy.attackCooldown = 0;
     const projectileCountBefore = game.projectiles.length;
