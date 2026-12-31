@@ -206,7 +206,8 @@ export class SaveManager {
     level: number,
     stars: number,
     score: number,
-    xp: number
+    xp: number,
+    rewardMultiplier = 1
   ): { data: SaveData; coresEarned: number } {
     const safeLevel = clampInt(level, 1, 1, 30);
     const safeStars = clampInt(stars, 1, 1, 3);
@@ -223,7 +224,8 @@ export class SaveManager {
     data.totalScore += safeScore;
     data.rangerXp.red = (data.rangerXp.red ?? 0) + safeXp;
 
-    const coresEarned = 90 + safeLevel * 25 + safeStars * 30;
+    const safeRewardMultiplier = Math.max(0.5, Math.min(2, Number.isFinite(rewardMultiplier) ? rewardMultiplier : 1));
+    const coresEarned = Math.round((90 + safeLevel * 25 + safeStars * 30) * safeRewardMultiplier);
     data.morphCores += coresEarned;
 
     this.save(data);
@@ -268,8 +270,9 @@ export class SaveManager {
       elapsedSeconds: number;
       completedChallenges: string[];
       achievementIds: string[];
+      bonusMorphCores?: number;
     }
-  ): { data: SaveData; bossRewardCores: number; newlyUnlockedAchievements: string[] } {
+  ): { data: SaveData; bossRewardCores: number; challengeRewardCores: number; newlyUnlockedAchievements: string[] } {
     const safeLevel = clampInt(level, 1, 1, 30);
     const data = this.load();
     const previous = data.missionRecords[safeLevel];
@@ -310,9 +313,10 @@ export class SaveManager {
       data.claimedBossRewardIds.push(bossRewardId);
       bossRewardCores = 180 + safeLevel * 8;
     }
-    data.morphCores += achievementCores + bossRewardCores;
+    const challengeRewardCores = clampInt(result.bonusMorphCores, 0, 0, 5000);
+    data.morphCores += achievementCores + bossRewardCores + challengeRewardCores;
     this.save(data);
-    return { data, bossRewardCores: bossRewardCores + achievementCores, newlyUnlockedAchievements };
+    return { data, bossRewardCores: bossRewardCores + achievementCores, challengeRewardCores, newlyUnlockedAchievements };
   }
 
   static reset(): SaveData {
