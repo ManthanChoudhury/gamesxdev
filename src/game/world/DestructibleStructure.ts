@@ -2,6 +2,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { EnvironmentDebrisSystem } from './EnvironmentDebrisSystem';
@@ -41,7 +42,7 @@ export class DestructibleStructure {
   private readonly accentColor: Color3;
   private readonly parts: Mesh[];
   private readonly fallingParts: FallingPart[] = [];
-  private readonly cracks: Mesh;
+  private readonly cracks: LinesMesh;
 
   constructor(options: DestructibleStructureOptions) {
     this.id = options.id;
