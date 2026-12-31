@@ -41,7 +41,8 @@ export class EnvironmentImpactSystem {
   public impact(position: Vector3, radius = 2.4, intensity = 1): void {
     const safeRadius = Math.max(1.1, Math.min(7.5, radius));
     const power = Math.max(0.55, Math.min(1.7, intensity));
-    const mark = new TransformNode('impact_mark', this.root);
+    const mark = new TransformNode('impact_mark', this.root.getScene());
+    mark.parent = this.root;
     mark.position.set(position.x, 0, position.z);
 
     const crater = MeshBuilder.CreateDisc(
