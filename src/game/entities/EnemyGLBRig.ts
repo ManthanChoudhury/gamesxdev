@@ -49,6 +49,7 @@ export class EnemyGLBRig {
   public readonly rigRoot: TransformNode;
   private activeGroup: AnimationGroup | null = null;
   private disposed = false;
+  private readonly aliases: Partial<Record<EnemyAnimationState, string[]>>;
 
   private constructor(
     parent: TransformNode,
@@ -57,8 +58,9 @@ export class EnemyGLBRig {
     nodes: Node[],
     groups: AnimationGroup[],
     scale: number,
-    private readonly aliases: Partial<Record<EnemyAnimationState, string[]>>
+    aliases: Partial<Record<EnemyAnimationState, string[]>>
   ) {
+    this.aliases = aliases;
     this.importedMeshes = meshes;
     this.animationGroups = groups;
     this.rigRoot = new TransformNode(`enemy_glb_rig_${kind}`, parent.getScene());
