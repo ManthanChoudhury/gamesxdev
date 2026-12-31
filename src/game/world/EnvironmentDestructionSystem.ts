@@ -49,7 +49,7 @@ export class EnvironmentDestructionSystem {
       biome === 'galactic' ? Color3.FromHexString('#7dd3fc') :
       biome === 'final' ? Color3.FromHexString('#a78bfa') :
       Color3.FromHexString('#64748b');
-    this.debris = new EnvironmentDebrisSystem(scene, quality, debrisColor);
+    this.debris = new EnvironmentDebrisSystem(scene, quality, debrisColor, biome);
     this.debris.setAccent(accent);
   }
 
