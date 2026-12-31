@@ -8,6 +8,10 @@ import {
   type UpgradeKey,
 } from '../types';
 import type { GraphicsQuality } from '../vfx/AnimeStyle';
+import { sanitizeDifficulty, type DifficultyId } from '../progression/DifficultyManager';
+import { getAchievementById } from '../progression/AchievementManager';
+import type { MissionRank } from '../progression/MissionProgression';
+import { getBossRewardId } from '../progression/MissionProgression';
 
 const STORAGE_KEY = 'power_rangers_rise_of_the_zords_save_v1';
 const VALID_QUALITIES = new Set<GraphicsQuality>(['high', 'balanced', 'performance']);
@@ -24,6 +28,11 @@ const DEFAULT_UPGRADES: HeroUpgrades = {
 };
 
 const DEFAULT_SAVE: SaveData = {
+  schemaVersion: 2,
+  difficulty: 'normal',
+  missionRecords: {},
+  achievementIds: [],
+  claimedBossRewardIds: [],
   unlockedLevel: 1,
   completedLevels: {},
   goldUnlocked: false,
@@ -86,6 +95,29 @@ export function sanitizeSaveData(raw: unknown): SaveData {
     }
   }
 
+  const rawMissionRecords = p.missionRecords && typeof p.missionRecords === 'object' && !Array.isArray(p.missionRecords)
+    ? p.missionRecords as Record<string, unknown>
+    : {};
+  const missionRecords: SaveData['missionRecords'] = {};
+  for (const [key, value] of Object.entries(rawMissionRecords)) {
+    const level = Number(key);
+    if (!Number.isInteger(level) || level < 1 || level > 30 || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const record = value as Record<string, unknown>;
+    const rank = record.rank === 'S' || record.rank === 'A' || record.rank === 'B' || record.rank === 'C' ? record.rank : 'C';
+    const completedChallenges = Array.isArray(record.completedChallenges)
+      ? record.completedChallenges.filter((id): id is string => typeof id === 'string' && id.length <= 64).slice(0, 32)
+      : [];
+    missionRecords[level] = {
+      rank,
+      bestTimeSeconds: clampNonNegNumber(record.bestTimeSeconds, 0),
+      completedChallenges: [...new Set(completedChallenges)],
+      attempts: clampInt(record.attempts, 0, 0, 100000),
+    };
+  }
+  const sanitizeStringIds = (value: unknown): string[] => Array.isArray(value)
+    ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80))].slice(0, 256)
+    : [];
+
   const rawXp = (p.rangerXp && typeof p.rangerXp === 'object' && !Array.isArray(p.rangerXp)
     ? p.rangerXp
     : {}) as Record<string, unknown>;
@@ -130,6 +162,11 @@ export function sanitizeSaveData(raw: unknown): SaveData {
       : 'crimson';
 
   return {
+    schemaVersion: 2,
+    difficulty: sanitizeDifficulty(p.difficulty),
+    missionRecords,
+    achievementIds: sanitizeStringIds(p.achievementIds),
+    claimedBossRewardIds: sanitizeStringIds(p.claimedBossRewardIds),
     unlockedLevel: clampInt(p.unlockedLevel, 1, 1, 30),
     completedLevels,
     goldUnlocked: Boolean(p.goldUnlocked),
@@ -211,6 +248,71 @@ export class SaveManager {
     data.armorTrim = VALID_TRIMS.has(trim) ? trim : 'crimson';
     this.save(data);
     return data;
+  }
+
+  static setDifficulty(difficulty: DifficultyId): SaveData {
+    const data = this.load();
+    data.difficulty = sanitizeDifficulty(difficulty);
+    this.save(data);
+    return data;
+  }
+
+  /**
+   * Persists best mission performance and unlocks one-time boss/achievement rewards.
+   * Replays update the best record but never duplicate first-clear rewards.
+   */
+  static recordMissionResult(
+    level: number,
+    result: {
+      rank: MissionRank;
+      elapsedSeconds: number;
+      completedChallenges: string[];
+      achievementIds: string[];
+    }
+  ): { data: SaveData; bossRewardCores: number; newlyUnlockedAchievements: string[] } {
+    const safeLevel = clampInt(level, 1, 1, 30);
+    const data = this.load();
+    const previous = data.missionRecords[safeLevel];
+    const rankOrder: Record<MissionRank, number> = { C: 1, B: 2, A: 3, S: 4 };
+    const bestRank = previous && rankOrder[previous.rank] > rankOrder[result.rank]
+      ? previous.rank
+      : result.rank;
+    const elapsed = clampNonNegNumber(result.elapsedSeconds, 0);
+    const bestTime = previous?.bestTimeSeconds && previous.bestTimeSeconds > 0
+      ? Math.min(previous.bestTimeSeconds, elapsed || previous.bestTimeSeconds)
+      : elapsed;
+    const completedChallenges = [...new Set([
+      ...(previous?.completedChallenges ?? []),
+      ...result.completedChallenges.filter((id) => typeof id === 'string' && id.length <= 64),
+    ])];
+    data.missionRecords[safeLevel] = {
+      rank: bestRank,
+      bestTimeSeconds: bestTime,
+      completedChallenges,
+      attempts: Math.min(100000, (previous?.attempts ?? 0) + 1),
+    };
+
+    const achievementSet = new Set(data.achievementIds);
+    const newlyUnlockedAchievements = result.achievementIds.filter((id) => {
+      if (achievementSet.has(id) || !getAchievementById(id)) return false;
+      achievementSet.add(id);
+      return true;
+    });
+    data.achievementIds = [...achievementSet];
+    const achievementCores = newlyUnlockedAchievements.reduce(
+      (total, id) => total + (getAchievementById(id)?.morphCores ?? 0),
+      0
+    );
+
+    let bossRewardCores = 0;
+    const bossRewardId = getBossRewardId(safeLevel);
+    if (bossRewardId && !data.claimedBossRewardIds.includes(bossRewardId)) {
+      data.claimedBossRewardIds.push(bossRewardId);
+      bossRewardCores = 180 + safeLevel * 8;
+    }
+    data.morphCores += achievementCores + bossRewardCores;
+    this.save(data);
+    return { data, bossRewardCores: bossRewardCores + achievementCores, newlyUnlockedAchievements };
   }
 
   static reset(): SaveData {
