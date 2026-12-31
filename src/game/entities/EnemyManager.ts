@@ -52,6 +52,7 @@ export interface EnemyEntity {
   windupTimer: number;
   windupDuration: number;
   attackMotionTimer: number;
+  shotTimer: number;
   phaseTransitionTimer: number;
   phaseRevealVulnerability: number;
   baseCooldown: number;
@@ -391,6 +392,7 @@ export function createEnemy(
     windupTimer: 0,
     windupDuration: spec.windup * Math.max(0.5, opts?.windupScale ?? 1),
     attackMotionTimer: 0,
+    shotTimer: 0,
     phaseTransitionTimer: 0,
     phaseRevealVulnerability: 0,
     baseCooldown: spec.cooldown,
