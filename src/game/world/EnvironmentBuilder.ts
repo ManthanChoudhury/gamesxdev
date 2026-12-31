@@ -18,6 +18,7 @@ import { Scene } from '@babylonjs/core/scene';
 import type { WorldSpec } from '../types';
 import { disposeHierarchyWithMaterials } from '../utils/dispose';
 import { EnvironmentImpactSystem } from './EnvironmentImpactSystem';
+import { EnvironmentDestructionSystem, type EnvironmentDamageCategory } from './EnvironmentDestructionSystem';
 import {
   applyCelOutline,
   createAnimeGlowLayer,
@@ -57,6 +58,7 @@ export interface EnvironmentHandle {
   crates: EnergonCrate[];
   shadowGenerator: ShadowGenerator;
   impact: (position: Vector3, radius?: number, intensity?: number) => void;
+  damage: (position: Vector3, radius: number, amount: number, category?: EnvironmentDamageCategory) => number;
   update: (time: number, dt: number) => void;
   spawnBeacons: (count: number) => void;
   spawnCrates: (count?: number) => void;
@@ -236,6 +238,7 @@ export function buildEnvironment(
 ): EnvironmentHandle {
   const root = new TransformNode(`env_${world.id}`, scene);
   const impactSystem = new EnvironmentImpactSystem(scene, Color3.FromHexString(world.palette.accent), quality);
+  const destructionSystem = new EnvironmentDestructionSystem(scene, world.id, quality, Color3.FromHexString(world.palette.accent));
   const arenaRadius = 46;
   const obstacles: ArenaObstacle[] = [];
   const beacons: EnergyBeacon[] = [];
@@ -358,29 +361,70 @@ export function buildEnvironment(
     const oz = Math.sin(a) * dist;
     const h = world.id === 'desert' ? 5.8 : world.id === 'frozen' ? 8.0 : world.id === 'fortress' ? 6.4 : 4.8;
 
-    const pylon = MeshBuilder.CreateCylinder(
-      `pylon_${i}`,
-      {
-        height: h,
-        diameterTop: world.id === 'frozen' ? 0.5 : world.id === 'desert' ? 1.8 : 2.6,
-        diameterBottom: 3.5,
-        tessellation: world.id === 'desert' ? 4 : 6,
-      },
-      scene
-    );
-    pylon.position = new Vector3(ox, h / 2, oz);
-    pylon.material = postMat;
-    pylon.parent = root;
-    if (quality !== 'performance') {
-      applyCelOutline(pylon, 0.07);
-      shadowGenerator.addShadowCaster(pylon);
+    const structureRoot = new TransformNode(`destructible_pylon_${i}`, scene);
+    structureRoot.position.set(ox, 0, oz);
+    structureRoot.parent = root;
+    const structureParts: Mesh[] = [];
+    const addPart = (part: Mesh, y: number) => {
+      part.position.y = y;
+      part.parent = structureRoot;
+      structureParts.push(part);
+      if (quality !== 'performance') shadowGenerator.addShadowCaster(part);
+    };
+
+    // Distinct silhouettes and construction language for each biome.
+    if (world.id === 'earth') {
+      addPart(MeshBuilder.CreateBox(`earth_pylon_base_${i}`, { width: 3.3, height: 0.8, depth: 3.3 }, scene), 0.4);
+      addPart(MeshBuilder.CreateBox(`earth_pylon_core_${i}`, { width: 1.65, height: h - 1.0, depth: 1.65 }, scene), h / 2);
+      addPart(MeshBuilder.CreateBox(`earth_pylon_cap_${i}`, { width: 2.35, height: 0.55, depth: 2.35 }, scene), h - 0.28);
+    } else if (world.id === 'desert') {
+      addPart(MeshBuilder.CreateCylinder(`desert_pylon_base_${i}`, { height: 0.9, diameterTop: 3.3, diameterBottom: 3.8, tessellation: 4 }, scene), 0.45);
+      addPart(MeshBuilder.CreateCylinder(`desert_pylon_core_${i}`, { height: h - 1.0, diameterTop: 1.9, diameterBottom: 3.3, tessellation: 4 }, scene), h / 2);
+      addPart(MeshBuilder.CreateCylinder(`desert_pylon_cap_${i}`, { height: 0.7, diameterTop: 2.5, diameterBottom: 1.9, tessellation: 4 }, scene), h - 0.35);
+    } else if (world.id === 'frozen') {
+      addPart(MeshBuilder.CreateCylinder(`frozen_pylon_base_${i}`, { height: 0.75, diameter: 3.1, tessellation: 6 }, scene), 0.38);
+      const crystal = MeshBuilder.CreatePolyhedron(`frozen_pylon_crystal_${i}`, { type: 1, size: 1.65 }, scene);
+      crystal.scaling.y = 1.55;
+      addPart(crystal, h * 0.52);
+      const tip = MeshBuilder.CreatePolyhedron(`frozen_pylon_tip_${i}`, { type: 1, size: 0.8 }, scene);
+      tip.scaling.y = 1.8;
+      addPart(tip, h - 0.35);
+    } else if (world.id === 'fortress') {
+      addPart(MeshBuilder.CreateBox(`fortress_pylon_base_${i}`, { width: 3.5, height: 0.9, depth: 3.5 }, scene), 0.45);
+      addPart(MeshBuilder.CreateBox(`fortress_pylon_core_${i}`, { width: 2.55, height: h - 1.1, depth: 2.55 }, scene), h / 2);
+      addPart(MeshBuilder.CreateCylinder(`fortress_pylon_crown_${i}`, { height: 1.0, diameterTop: 0.45, diameterBottom: 2.9, tessellation: 4 }, scene), h - 0.5);
+    } else if (world.id === 'galactic') {
+      addPart(MeshBuilder.CreateCylinder(`galactic_pylon_base_${i}`, { height: 0.7, diameter: 3.0, tessellation: 12 }, scene), 0.35);
+      addPart(MeshBuilder.CreateCylinder(`galactic_pylon_core_${i}`, { height: h - 0.8, diameterTop: 1.25, diameterBottom: 2.0, tessellation: 8 }, scene), h / 2);
+      const ringPart = MeshBuilder.CreateTorus(`galactic_pylon_ring_${i}`, { diameter: 3.7, thickness: 0.2, tessellation: 20 }, scene);
+      addPart(ringPart, h * 0.72);
+    } else {
+      addPart(MeshBuilder.CreateBox(`final_pylon_base_${i}`, { width: 3.0, height: 0.7, depth: 3.0 }, scene), 0.35);
+      const monolith = MeshBuilder.CreatePolyhedron(`final_pylon_monolith_${i}`, { type: 1, size: 1.65 }, scene);
+      monolith.scaling.y = 1.85;
+      addPart(monolith, h * 0.53);
+      const shard = MeshBuilder.CreatePolyhedron(`final_pylon_shard_${i}`, { type: 2, size: 0.9 }, scene);
+      shard.rotation.z = 0.35;
+      addPart(shard, h - 0.25);
     }
 
-    const halo = MeshBuilder.CreateTorus(`pylon_ring_${i}`, { diameter: 3.7, thickness: 0.18, tessellation: 18 }, scene);
-    halo.position = new Vector3(ox, h * 0.72, oz);
-    halo.material = accentMat;
-    halo.parent = root;
-    animatedRings.push(halo);
+    const baseColor = Color3.FromHexString(
+      world.id === 'earth' ? '#334155' :
+      world.id === 'desert' ? '#b98b55' :
+      world.id === 'frozen' ? '#a8e6f2' :
+      world.id === 'fortress' ? '#30202d' :
+      world.id === 'galactic' ? '#334155' : '#4338ca'
+    );
+    destructionSystem.register({
+      id: `${world.id}_cover_${i}`,
+      root: structureRoot,
+      parts: structureParts,
+      maxHealth: world.id === 'fortress' ? 270 : world.id === 'final' ? 255 : world.id === 'desert' ? 235 : 195,
+      resistance: world.id === 'fortress' ? 1.2 : world.id === 'desert' ? 1.12 : 1,
+      radius: 3.0,
+      baseColor,
+      accentColor: Color3.FromHexString(world.palette.accent),
+    });
 
     obstacles.push({ x: ox, z: oz, radius: 2.3 });
   }
@@ -540,6 +584,7 @@ export function buildEnvironment(
     ...animatedRings,
     ...floaters.map((f) => f.mesh),
     ...searchlights,
+    ...destructionSystem.getMeshes(),
   ]);
   for (const m of root.getChildMeshes(false)) {
     if (m instanceof Mesh && !dynamicMeshes.has(m)) {
@@ -635,9 +680,11 @@ export function buildEnvironment(
     crates,
     shadowGenerator,
     impact: (position, radius, intensity) => impactSystem.impact(position, radius, intensity),
+    damage: (position, radius, amount, category) => destructionSystem.damage(position, radius, amount, category),
     spawnBeacons,
     spawnCrates,
     update: (time, dt) => {
+      destructionSystem.update(dt);
       animatedRings.forEach((r, idx) => {
         r.rotation.y += dt * (idx === animatedRings.length - 1 ? 0.06 : 0.42);
       });
@@ -661,6 +708,7 @@ export function buildEnvironment(
       clearBeacons();
       clearCrates();
       impactSystem.dispose();
+      destructionSystem.dispose();
       weather?.dispose();
       glowLayer?.dispose();
       disposeHierarchyWithMaterials(root, { disposeTextures: true });
