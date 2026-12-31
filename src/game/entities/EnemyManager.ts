@@ -9,6 +9,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { EnemyKind } from '../types';
 import { applyRigCelOutline } from '../vfx/AnimeStyle';
 import { ENEMY_ARCHETYPES, type BossPattern } from './enemyArchetypes';
+import type { EnemyGLBRig } from './EnemyGLBRig';
 
 export type { EnemyKind, BossPattern };
 
@@ -17,6 +18,7 @@ export interface EnemyEntity {
   kind: EnemyKind;
   name: string;
   root: TransformNode;
+  glbRig?: EnemyGLBRig;
   body: Mesh;
   armL: Mesh;
   armR: Mesh;
@@ -403,6 +405,8 @@ export function createEnemy(
 
 /** Disposes an enemy's unique materials (armor, glow, shield, telegraph) before disposing its mesh hierarchy. */
 export function disposeEnemy(enemy: EnemyEntity): void {
+  enemy.glbRig?.dispose();
+  enemy.glbRig = undefined;
   const uniqueMats = new Set<NonNullable<Mesh['material']>>();
   const meshes = enemy.root.getChildMeshes(false);
   for (const m of meshes) {
