@@ -337,20 +337,30 @@ export function buildEnvironment(
     const a = (i / 16) * Math.PI * 2;
     const px = Math.cos(a) * arenaRadius;
     const pz = Math.sin(a) * arenaRadius;
+    const postRoot = new TransformNode(`destructible_post_${i}`, scene);
+    postRoot.position.set(px, 0, pz);
+    postRoot.rotation.y = -a;
+    postRoot.parent = root;
     const post = MeshBuilder.CreateBox(`post_${i}`, { width: 1.4, height: 4.5, depth: 1.4 }, scene);
-    post.position = new Vector3(px, 2.25, pz);
-    post.rotation.y = -a;
-    post.material = postMat;
-    post.parent = root;
-    if (quality !== 'performance') {
-      applyCelOutline(post, 0.06);
-    }
-
+    post.position.y = 2.25;
+    post.parent = postRoot;
     const strip = MeshBuilder.CreateBox(`post_strip_${i}`, { width: 0.32, height: 3.6, depth: 1.52 }, scene);
-    strip.position = new Vector3(px, 2.25, pz);
-    strip.rotation.y = -a;
-    strip.material = accentMat;
-    strip.parent = root;
+    strip.position.y = 2.25;
+    strip.parent = postRoot;
+    destructionSystem.register({
+      id: `${world.id}_perimeter_post_${i}`,
+      root: postRoot,
+      parts: [post, strip],
+      maxHealth: world.id === 'fortress' ? 190 : world.id === 'final' ? 180 : 145,
+      resistance: world.id === 'fortress' ? 1.15 : 0.9,
+      radius: 1.6,
+      baseColor: Color3.FromHexString(world.palette.buildingBase),
+      accentColor: Color3.FromHexString(world.palette.accent),
+    });
+    if (quality !== 'performance') {
+      shadowGenerator.addShadowCaster(post);
+      shadowGenerator.addShadowCaster(strip);
+    }
   }
 
   // Interior tactical cover pylons styled per biome
