@@ -20,12 +20,14 @@ import {
   type HeroComputedStats,
 } from './combat/combatSystem';
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
+import { getAchievementById, getNewAchievements } from './progression/AchievementManager';
+import { getDifficultyTuning, type DifficultyId } from './progression/DifficultyManager';
+import { evaluateMission, getNewlyCompletedChallenges, hasMandatoryBeaconObjective } from './progression/MissionProgression';
 import { RED_RANGER } from './data/rangers';
 import {
   assignAttackTokens,
   ENEMY_ARCHETYPES,
   evaluateBossPhase,
-  getNextBossPattern,
   shouldBerserkerEnrage,
 } from './entities/enemyArchetypes';
 import {
@@ -36,6 +38,8 @@ import {
   type HazardZone,
   type ProjectileEntity,
 } from './entities/EnemyManager';
+import { getBossHazardLayout, getBossPhaseProfile, getWorldBossPattern } from './entities/BossEncounterProfiles';
+import { calculateTacticalMoveVector } from './entities/EnemyTactics';
 import { RangerRig } from './entities/RangerMesh';
 import { RedRangerGlbRig } from './entities/RedRangerGlbRig';
 import { buildIndividualZord, buildMegazord, type MechRig } from './entities/ZordMesh';
@@ -205,6 +209,16 @@ export class GameEngine {
   // Entities
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
+  private enemyModelKindsPromise: Promise<Set<EnemyKind>> | null = null;
+  private difficultyId: DifficultyId = 'normal';
+  private difficultyTuning = getDifficultyTuning('normal');
+  private damageTaken = 0;
+  private ultimateUses = 0;
+  private highestCombo = 0;
+  private enemiesDefeated = 0;
+  private bossesDefeated = 0;
+  private missionBeaconsActivated = 0;
+  private missionBeaconsRequired = 0;
   private orbs: EnergyOrb[] = [];
   private hazards: HazardZone[] = [];
 
@@ -226,6 +240,8 @@ export class GameEngine {
     const save = SaveManager.load();
     this.graphicsQuality = save.graphicsQuality ?? 'high';
     this.armorTrim = save.armorTrim ?? 'crimson';
+    this.difficultyId = save.difficulty ?? 'normal';
+    this.difficultyTuning = getDifficultyTuning(this.difficultyId);
     this.heroStats = computeHeroStats(
       RED_RANGER.baseHp,
       RED_RANGER.baseSpeed,
@@ -552,6 +568,15 @@ export class GameEngine {
     this.comboTimer = 0;
     this.waveIndex = 0;
     this.lastRewards = null;
+    this.difficultyId = SaveManager.load().difficulty ?? 'normal';
+    this.difficultyTuning = getDifficultyTuning(this.difficultyId);
+    this.damageTaken = 0;
+    this.ultimateUses = 0;
+    this.highestCombo = 0;
+    this.enemiesDefeated = 0;
+    this.bossesDefeated = 0;
+    this.missionBeaconsActivated = 0;
+    this.missionBeaconsRequired = 0;
 
     this.clearCombatEntities();
     this.dismissMechs();
@@ -787,6 +812,47 @@ export class GameEngine {
     this.lockedEnemyId = null;
   }
 
+  // Enemy GLBs are opt-in through manifest.json. An empty manifest keeps the procedural
+  // fallback without triggering any missing-asset requests.
+  private loadEnemyModelKinds(): Promise<Set<EnemyKind>> {
+    if (!this.enemyModelKindsPromise) {
+      this.enemyModelKindsPromise = fetch('/models/enemies/manifest.json')
+        .then(async (response) => {
+          if (!response.ok) return new Set<EnemyKind>();
+          const manifest = await response.json() as { assets?: Array<{ kind?: unknown }> };
+          const kinds = new Set<EnemyKind>();
+          for (const entry of manifest.assets ?? []) {
+            if (typeof entry.kind === 'string' && Object.prototype.hasOwnProperty.call(ENEMY_ARCHETYPES, entry.kind)) {
+              kinds.add(entry.kind as EnemyKind);
+            }
+          }
+          return kinds;
+        })
+        .catch(() => new Set<EnemyKind>());
+    }
+    return this.enemyModelKindsPromise;
+  }
+
+  private async attachEnemyModel(enemy: EnemyEntity): Promise<void> {
+    try {
+      const availableKinds = await this.loadEnemyModelKinds();
+      if (!availableKinds.has(enemy.kind) || !this.enemies.includes(enemy)) return;
+      const fallbackMeshes = enemy.root.getChildMeshes(false).filter((mesh) => mesh !== enemy.telegraphRing);
+      const { EnemyGLBRig, enemyModelPath } = await import('./entities/EnemyGLBRig');
+      if (!this.enemies.includes(enemy)) return;
+      const rig = await EnemyGLBRig.load(this.scene, enemy.root, enemy.kind, enemyModelPath(enemy.kind));
+      if (!this.enemies.includes(enemy) || this.phase !== 'playing') {
+        rig.dispose();
+        return;
+      }
+      enemy.glbRig = rig;
+      fallbackMeshes.forEach((mesh) => mesh.setEnabled(false));
+    } catch (error) {
+      // Keep the procedural enemy visible if its optional GLB is missing or invalid.
+      if (import.meta.env.DEV) console.warn(`Enemy GLB fallback for ${enemy.kind}:`, error);
+    }
+  }
+
   // --- Wave & Objective Management ---
 
   private spawnWave(index: number) {
@@ -794,7 +860,7 @@ export class GameEngine {
     const wave = this.levelSpec.waves[index];
     if (!wave) return;
 
-    const hpScale = 1 + (this.levelSpec.level - 1) * 0.1;
+    const hpScale = (1 + (this.levelSpec.level - 1) * 0.1) * this.difficultyTuning.enemyHealthMultiplier;
     const spawnAtRing = (count: number, kind: EnemyKind) => {
       if (count <= 0) return;
       const spec = ENEMY_ARCHETYPES[kind];
@@ -804,8 +870,12 @@ export class GameEngine {
         const pos = new Vector3(Math.cos(a) * r, spec.hoverHeight, Math.sin(a) * r);
         const enemy = createEnemy(this.scene, kind, pos, {
           hp: Math.round(spec.hp * hpScale),
+          damageScale: this.difficultyTuning.enemyDamageMultiplier,
+          speedScale: this.difficultyTuning.enemySpeedMultiplier,
+          windupScale: this.difficultyTuning.enemyWindupMultiplier,
         });
         this.enemies.push(enemy);
+        void this.attachEnemyModel(enemy);
         this.vfx.pillar(new Vector3(pos.x, 0, pos.z), spec.glowHex, 1.05, 14, 0.5);
       }
     };
@@ -831,11 +901,15 @@ export class GameEngine {
       const bossPos = new Vector3(0, 0, 24);
       const boss = createEnemy(this.scene, bKind, bossPos, {
         name: wave.bossName,
-        hp: wave.bossHp ?? bSpec.hp,
+        hp: Math.round((wave.bossHp ?? bSpec.hp) * this.difficultyTuning.enemyHealthMultiplier),
         scale: wave.bossScale ?? bSpec.defaultScale,
         isGiant: wave.isGiantBoss,
+        damageScale: this.difficultyTuning.enemyDamageMultiplier,
+        speedScale: this.difficultyTuning.enemySpeedMultiplier,
+        windupScale: this.difficultyTuning.enemyWindupMultiplier,
       });
       this.enemies.push(boss);
+      void this.attachEnemyModel(boss);
       this.vfx.pillar(bossPos, bSpec.glowHex, bKind === 'finalboss' ? 4.4 : 3.5, 40, 1.2);
       this.vfx.shockwave(bossPos, '#ef4444', 15, 0.85, 0.58);
       this.sound.playBossWarning();
@@ -860,6 +934,7 @@ export class GameEngine {
     }
 
     if (wave.beaconCount && wave.beaconCount > 0 && this.env) {
+      this.missionBeaconsRequired += wave.beaconCount;
       this.env.spawnBeacons(wave.beaconCount);
       this.beaconsActivated = 0;
       this.beaconsTotal = wave.beaconCount;
@@ -946,6 +1021,7 @@ export class GameEngine {
       if (Vector3.Distance(this.playerPos, b.position) < 5.5) {
         b.activated = true;
         this.beaconsActivated++;
+        this.missionBeaconsActivated++;
         const mat = b.crystal.material as StandardMaterial;
         mat.diffuseColor = Color3.FromHexString('#22c55e');
         mat.emissiveColor = Color3.FromHexString('#22c55e').scale(2.0);
@@ -959,6 +1035,7 @@ export class GameEngine {
         this.sound.playBeacon();
         this.vfx.pillar(b.position, '#22c55e', 2.0, 22, 0.7);
         this.showBanner('BEACON SYNCHRONIZED', '+35 Energy · +25 HP · Zord Charge Boost', '#22c55e');
+        this.checkWaveClear();
         return;
       }
     }
@@ -1290,6 +1367,7 @@ export class GameEngine {
       this.showBanner('LOW IGNIS ENERGY', `Requires ${spec.energyCost} Energy for Solaris Meteor`, '#f59e0b');
       return;
     }
+    this.ultimateUses++;
     this.cooldowns.ultimate = this.maxCooldowns.ultimate;
     if (!this.isMegazordActive) this.energy = Math.max(0, this.energy - spec.energyCost);
 
@@ -1523,6 +1601,9 @@ export class GameEngine {
     const dmg = Math.max(1, Math.round(amount * guard.damageMult * vulnMult * (0.94 + Math.random() * 0.12)));
     e.hp -= dmg;
     e.hurtTimer = 0.15;
+    if (guard.blocked) e.glbRig?.play('block', false);
+    else if (isStaggered) e.glbRig?.play('stagger', false);
+    else e.glbRig?.play('hit', false);
     e.hitFlashMat.baseColor = guard.blocked ? Color3.FromHexString('#38bdf8') : new Color3(1, 1, 1);
 
     if (guard.blocked) {
@@ -1565,6 +1646,7 @@ export class GameEngine {
     }
 
     this.combo++;
+    this.highestCombo = Math.max(this.highestCombo, this.combo);
     this.comboTimer = 4.0;
     this.score += dmg * (1 + Math.min(4, Math.floor(this.combo / 5)));
     this.energy = Math.min(this.maxEnergy, this.energy + (guard.blocked ? 2 : crit ? 7 : 4.5));
@@ -1582,6 +1664,8 @@ export class GameEngine {
     }
 
     if (e.hp <= 0) {
+      this.enemiesDefeated++;
+      if (e.isBossTier) this.bossesDefeated++;
       this.vfx.explosion(
         e.position.add(new Vector3(0, 1.3 * e.scale, 0)),
         e.isBossTier ? '#fbbf24' : '#f97316',
@@ -1613,7 +1697,7 @@ export class GameEngine {
     this.orbs.push({ mesh: orb, position: orb.position.clone(), kind, life: 14 });
   }
 
-  private spawnHazardZone(pos: Vector3, radius: number, damage: number, delay = 1.25) {
+  private spawnHazardZone(pos: Vector3, radius: number, damage: number, delay = 1.25, color = '#c084fc') {
     const ring = MeshBuilder.CreateTorus(
       'hazard_zone',
       { diameter: radius * 2, thickness: 0.28, tessellation: 28 },
@@ -1621,8 +1705,8 @@ export class GameEngine {
     );
     ring.position.set(pos.x, 0.12, pos.z);
     const mat = new StandardMaterial('hazard_mat', this.scene);
-    mat.diffuseColor = Color3.FromHexString('#c084fc');
-    mat.emissiveColor = Color3.FromHexString('#a855f7').scale(2.4);
+    mat.diffuseColor = Color3.FromHexString(color);
+    mat.emissiveColor = Color3.FromHexString(color).scale(2.4);
     mat.alpha = 0.8;
     mat.disableLighting = true;
     ring.material = mat;
@@ -1633,12 +1717,22 @@ export class GameEngine {
       timer: delay,
       duration: delay,
       damage,
+      color,
       detonated: false,
     });
   }
 
   private checkWaveClear() {
     if (this.enemies.length > 0) return;
+    if (
+      hasMandatoryBeaconObjective(this.levelSpec) &&
+      this.missionBeaconsRequired > 0 &&
+      this.missionBeaconsActivated < this.missionBeaconsRequired
+    ) {
+      const remaining = this.missionBeaconsRequired - this.missionBeaconsActivated;
+      this.showBanner('RELAY OBJECTIVE INCOMPLETE', `${remaining} energy relay(s) still require synchronization.`, '#38bdf8');
+      return;
+    }
     if (this.waveIndex + 1 < this.levelSpec.waves.length) {
       this.spawnWave(this.waveIndex + 1);
     } else {
@@ -1651,24 +1745,70 @@ export class GameEngine {
     this.sound.setMusicMode('off');
     this.exitPointerLock();
     this.sound.playVictory();
-    const hpRatio = this.hp / Math.max(1, this.maxHp);
-    const stars = hpRatio > 0.65 ? 3 : hpRatio > 0.3 ? 2 : 1;
+
+    const metrics = {
+      elapsedSeconds: this.elapsed,
+      damageTaken: this.damageTaken,
+      maxHp: this.maxHp,
+      score: this.score,
+      maxCombo: this.highestCombo,
+      enemiesDefeated: this.enemiesDefeated,
+      bossDefeated: this.bossesDefeated > 0,
+      beaconsActivated: this.missionBeaconsActivated,
+      beaconsTotal: this.missionBeaconsRequired,
+      ultimateUses: this.ultimateUses,
+    };
+    const hasBeacons = this.levelSpec.waves.some((wave) => (wave.beaconCount ?? 0) > 0);
+    const evaluation = evaluateMission(this.levelSpec.level, metrics, {
+      isBossLevel: Boolean(this.levelSpec.isBossLevel),
+      hasBeacons,
+    });
+    const rewardXp = Math.round(this.levelSpec.rewardXp * this.difficultyTuning.rewardMultiplier);
     const { coresEarned } = SaveManager.recordCompletion(
       this.levelSpec.level,
-      stars,
+      evaluation.stars,
       this.score,
-      this.levelSpec.rewardXp
+      rewardXp,
+      this.difficultyTuning.rewardMultiplier
     );
+
+    const saved = SaveManager.load();
+    const achievements = getNewAchievements({
+      level: this.levelSpec.level,
+      isBossLevel: Boolean(this.levelSpec.isBossLevel),
+      difficulty: this.difficultyId,
+      rank: evaluation.rank,
+      metrics,
+      completedMissionCount: Object.keys(saved.completedLevels).length,
+    }, saved.achievementIds);
+    const { bonusMorphCores: newChallengeCores } = getNewlyCompletedChallenges(
+      evaluation.challengeResults,
+      saved.missionRecords[this.levelSpec.level]?.completedChallenges ?? []
+    );
+
+    const persisted = SaveManager.recordMissionResult(this.levelSpec.level, {
+      rank: evaluation.rank,
+      elapsedSeconds: this.elapsed,
+      completedChallenges: evaluation.challengeResults.filter((challenge) => challenge.completed).map((challenge) => challenge.id),
+      achievementIds: achievements.map((achievement) => achievement.id),
+      bonusMorphCores: newChallengeCores,
+    });
+    const bonusCores = persisted.bossRewardCores + persisted.challengeRewardCores;
+    const totalCores = coresEarned + bonusCores;
+    const unlockedTitles = persisted.newlyUnlockedAchievements.map((id) => getAchievementById(id)?.title ?? id);
     this.lastRewards = {
-      xp: this.levelSpec.rewardXp,
-      cores: coresEarned,
+      xp: rewardXp,
+      cores: totalCores,
       score: this.score,
-      stars,
+      stars: evaluation.stars,
       nextLevel: this.levelSpec.level < 30 ? this.levelSpec.level + 1 : null,
+      rank: evaluation.rank,
+      bonusCores,
+      unlockedAchievements: unlockedTitles,
     };
     this.showBanner(
       'MISSION COMPLETE!',
-      `+${this.levelSpec.rewardXp} XP · +${coresEarned} Morph Cores`,
+      `RANK ${evaluation.rank} · +${rewardXp} XP · +${totalCores} Morph Cores${unlockedTitles.length ? ` · ${unlockedTitles.length} ACHIEVEMENT(S)` : ''}`,
       '#22c55e'
     );
     this.emitHud();
@@ -1692,12 +1832,13 @@ export class GameEngine {
       }
       return;
     }
-    let dmg = rawAmount;
+    let dmg = rawAmount * this.difficultyTuning.incomingDamageMultiplier;
     if (this.shieldTimer > 0) dmg *= 0.25;
     if (this.isMegazordActive) dmg *= 0.22;
     else if (this.isZordActive) dmg *= 0.45;
     dmg = dmg / TRANSFORMATION_MULTIPLIERS[this.tier].defense;
     const finalDmg = Math.max(1, Math.round(dmg));
+    this.damageTaken += finalDmg;
 
     this.hp = Math.max(0, this.hp - finalDmg);
     this.hurtTimer = 0.24;
@@ -2082,7 +2223,12 @@ export class GameEngine {
         attackCooldown: e.attackCooldown,
       };
     });
-    const attackTokens = assignAttackTokens(tokenCandidates, 2);
+    const attackTokens = assignAttackTokens(tokenCandidates, this.difficultyTuning.maxConcurrentMelee);
+    const tacticalNeighbors = this.enemies.map((neighbor) => ({
+      id: neighbor.id,
+      kind: neighbor.kind,
+      position: { x: neighbor.position.x, z: neighbor.position.z },
+    }));
 
     for (const e of this.enemies) {
       // Decay hit flash
@@ -2105,6 +2251,7 @@ export class GameEngine {
 
       // Stagger break state!
       if (e.staggerTimer > 0) {
+        e.glbRig?.play('stagger', false);
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
         e.position.addInPlace(e.velocity.scale(dt));
         e.velocity.scaleInPlace(Math.max(0, 1 - dt * 8));
@@ -2129,6 +2276,35 @@ export class GameEngine {
         e.body.rotation.x = 0;
       }
 
+      // Procedural fallback attack motion: windup poses resolve into a distinct strike and recovery.
+      if (e.attackMotionTimer > 0) {
+        e.attackMotionTimer = Math.max(0, e.attackMotionTimer - dt);
+        const duration = e.kind === 'brute' || e.isBossTier ? 0.58 : 0.38;
+        const progress = 1 - e.attackMotionTimer / duration;
+        e.armR.rotation.x = Math.sin(Math.min(1, progress) * Math.PI) * (e.isBossTier ? 1.15 : 1.35);
+        e.body.rotation.x = Math.sin(Math.min(1, progress) * Math.PI) * 0.12;
+        if (e.attackMotionTimer <= 0) {
+          e.armR.rotation.x = 0;
+          e.body.rotation.x = 0;
+        }
+      }
+
+      // Boss phase reveal: hold attacks during the cinematic pulse, then expose a punish window.
+      if (e.phaseTransitionTimer > 0) {
+        e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
+        const pulse = 1 + Math.sin(this.time * 21) * 0.055;
+        e.root.scaling.setAll(e.scale * pulse);
+        e.telegraphRing.setEnabled(false);
+        if (e.phaseTransitionTimer > 0) {
+          e.root.position.set(e.position.x, e.hoverHeight, e.position.z);
+          e.root.rotation.y = e.yaw;
+          continue;
+        }
+        e.root.scaling.setAll(e.scale);
+        e.vulnerableTimer = e.phaseRevealVulnerability;
+        e.phaseRevealVulnerability = 0;
+      }
+
       // Boss / Mini-Boss multi-phase escalation
       if (e.isBossTier) {
         const phaseCheck = evaluateBossPhase(e.kind, e.phase, e.hp, e.maxHp);
@@ -2136,12 +2312,17 @@ export class GameEngine {
           e.phase = phaseCheck.nextPhase;
           e.speed *= 1.14;
           e.damage = Math.round(e.damage * 1.12);
+          const phaseProfile = getBossPhaseProfile(this.levelSpec.worldId, phaseCheck.nextPhase);
           e.vulnerableTimer = 0;
-          e.attackCooldown = 0.45;
-          this.impactFlashTimer = 0.16;
-          this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
-          this.vfx.shockwave(e.position, e.kind === 'finalboss' ? '#facc15' : '#ef4444', 18, 0.82, 0.6);
-          this.showBanner(`${e.name} — PHASE ${e.phase}!`, phaseCheck.bannerText, e.kind === 'finalboss' ? '#facc15' : '#ef4444');
+          e.phaseTransitionTimer = 1.65;
+          e.phaseRevealVulnerability = phaseProfile.vulnerabilitySeconds;
+          e.windupTimer = 0;
+          e.attackCooldown = Math.max(e.attackCooldown, e.phaseTransitionTimer);
+          e.telegraphRing.setEnabled(false);
+          this.impactFlashTimer = 0.22;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.68);
+          this.vfx.shockwave(e.position, phaseProfile.accent, 21, 0.95, 0.72);
+          this.showBanner(`${e.name} — ${phaseProfile.title}!`, `${phaseProfile.subtitle} · ${phaseProfile.signature}`, phaseProfile.accent);
         }
       }
 
@@ -2173,6 +2354,16 @@ export class GameEngine {
       toPlayer.y = 0;
       const dist = toPlayer.length();
       const dir = dist > 0.01 ? toPlayer.scale(1 / dist) : new Vector3(0, 0, 1);
+      if (e.glbRig) {
+        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
+        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
+          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
+        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
+          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
+        } else {
+          e.glbRig.play('idle');
+        }
+      }
       const targetYaw = Math.atan2(dir.x, dir.z);
 
       // Shield guardians turn more deliberately so flanking dashes reward the player
@@ -2196,7 +2387,7 @@ export class GameEngine {
         e.armR.rotation.x = -1.6;
         if (e.windupTimer <= 0) {
           e.telegraphRing.setEnabled(false);
-          e.armR.rotation.x = 0;
+          e.attackMotionTimer = e.kind === 'brute' || e.isBossTier ? 0.58 : 0.38;
           const phaseCdScale = e.isBossTier ? (e.phase >= 3 ? 0.72 : e.phase === 2 ? 0.85 : 1.0) : e.enraged ? 0.72 : 1.0;
           e.attackCooldown = e.baseCooldown * phaseCdScale;
 
@@ -2262,15 +2453,16 @@ export class GameEngine {
               if (dist <= e.attackRange * 1.5) {
                 this.damagePlayer(Math.round(e.damage * 1.15));
               }
-              // Spawn 2 radial hazard zones around the player
-              for (let k = 0; k < 2; k++) {
-                const ang = Math.random() * Math.PI * 2;
-                const r = 3.5 + Math.random() * 4.5;
+              // Each world boss creates a recognizable hazard formation instead of generic random rings.
+              const phaseProfile = getBossPhaseProfile(this.levelSpec.worldId, e.phase);
+              for (const hazard of getBossHazardLayout(this.levelSpec.worldId, e.phase)) {
+                const anchor = hazard.anchor === 'boss' ? e.position : this.playerPos;
                 this.spawnHazardZone(
-                  new Vector3(this.playerPos.x + Math.cos(ang) * r, 0, this.playerPos.z + Math.sin(ang) * r),
-                  3.8,
-                  Math.round(e.damage * 0.8),
-                  1.3
+                  new Vector3(anchor.x + hazard.offsetX, 0, anchor.z + hazard.offsetZ),
+                  hazard.radius,
+                  Math.round(e.damage * hazard.damageMultiplier),
+                  hazard.delaySeconds,
+                  phaseProfile.accent
                 );
               }
               e.vulnerableTimer = 2.0;
@@ -2283,7 +2475,7 @@ export class GameEngine {
               }
               e.vulnerableTimer = 1.5;
             }
-            e.bossPattern = getNextBossPattern(e.kind, pat, e.phase);
+            e.bossPattern = getWorldBossPattern(this.levelSpec.worldId, pat, e.phase);
           } else {
             const shockHex =
               e.kind === 'commander'
@@ -2302,19 +2494,21 @@ export class GameEngine {
       } else {
         e.attackCooldown = Math.max(0, e.attackCooldown - dt);
         const effSpeed = e.speed * auraSpeedMult * (e.enraged ? 1.28 : 1.0) * (e.vulnerableTimer > 0 ? 0.35 : 1.0);
-        const strafeDir = new Vector3(-dir.z * e.strafeSign, 0, dir.x * e.strafeSign);
-
-        if (dist > e.preferredDist) {
-          e.position.addInPlace(dir.scale(effSpeed * dt));
-          if (e.strafeFactor > 0.2) {
-            e.position.addInPlace(strafeDir.scale(effSpeed * e.strafeFactor * 0.45 * dt));
-          }
-        } else if ((e.kind === 'blaster' || e.kind === 'flyer' || e.kind === 'specialist') && dist < e.preferredDist * 0.62) {
-          e.position.addInPlace(dir.scale(-effSpeed * 0.68 * dt));
-          e.position.addInPlace(strafeDir.scale(effSpeed * e.strafeFactor * 0.6 * dt));
-        } else if (!hasToken) {
-          // Orbit/circle patiently while waiting for an attack token (no dogpiling)
-          e.position.addInPlace(strafeDir.scale(effSpeed * Math.max(0.32, e.strafeFactor) * 0.72 * dt));
+        const tacticalVector = calculateTacticalMoveVector({
+          id: e.id,
+          kind: e.kind,
+          position: { x: e.position.x, z: e.position.z },
+          playerPosition: { x: this.playerPos.x, z: this.playerPos.z },
+          preferredDistance: e.preferredDist,
+          strafeSign: e.strafeSign,
+          neighbors: tacticalNeighbors,
+        });
+        const targetDistance = e.kind === 'commander' ? Math.max(e.preferredDist, 8) : e.preferredDist;
+        const wantsToReposition = dist > targetDistance + 0.65 || dist < targetDistance - 0.65 || !hasToken;
+        if (wantsToReposition) {
+          const movementScale = !hasToken && Math.abs(dist - targetDistance) <= 0.65 ? 0.52 : 1;
+          e.position.x += tacticalVector.x * effSpeed * movementScale * dt;
+          e.position.z += tacticalVector.z * effSpeed * movementScale * dt;
         }
 
         const engageMax =
@@ -2423,12 +2617,12 @@ export class GameEngine {
 
       const mat = h.mesh.material as StandardMaterial | null;
       if (mat) {
-        mat.emissiveColor = Color3.FromHexString(progress > 0.72 ? '#ef4444' : '#a855f7').scale(2.0 + progress * 2.2);
+        mat.emissiveColor = Color3.FromHexString(progress > 0.72 ? '#ef4444' : h.color).scale(2.0 + progress * 2.2);
         mat.alpha = 0.45 + progress * 0.5;
       }
 
       if (h.timer <= 0) {
-        this.vfx.shockwave(h.position, '#c084fc', h.radius * 1.15, 0.36, 0.3);
+        this.vfx.shockwave(h.position, h.color, h.radius * 1.15, 0.36, 0.3);
         const dist = Math.hypot(this.playerPos.x - h.position.x, this.playerPos.z - h.position.z);
         if (dist <= h.radius + (this.isMegazordActive ? 1.8 : 0.7)) {
           this.damagePlayer(h.damage);
@@ -2457,12 +2651,16 @@ export class GameEngine {
       }
     }
 
-    const isCinematic = this.morphTimer > 0 || this.combineTimer > 0;
+    const phaseBoss = this.enemies.find((enemy) => enemy.isBossTier && enemy.phaseTransitionTimer > 0) ?? null;
+    const isBossCinematic = phaseBoss !== null;
+    const isCinematic = this.morphTimer > 0 || this.combineTimer > 0 || isBossCinematic;
     const morphPeak = this.morphTimer > 0 ? Math.sin((1 - this.morphTimer / this.morphDuration) * Math.PI) : 0;
-    const targetFov = this.morphTimer > 0 ? 0.85 - morphPeak * 0.08 : this.dashTimer > 0 ? 0.91 : 0.85;
+    const targetFov = isBossCinematic ? 0.96 : this.morphTimer > 0 ? 0.85 - morphPeak * 0.08 : this.dashTimer > 0 ? 0.91 : 0.85;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
 
-    const camDist = this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 6.0 - morphPeak * 0.9 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
+    const camDist = isBossCinematic
+      ? (this.isMegazordActive ? 30 : this.isZordActive ? 20 : 13.5)
+      : this.combineTimer > 0 ? 19.5 : this.morphTimer > 0 ? 6.0 - morphPeak * 0.9 : this.isMegazordActive ? 26 : this.isZordActive ? 17.5 : 10.5;
     const targetHeight = this.isMegazordActive ? 7.8 : this.isZordActive ? 4.4 : 2.1;
     const activePitch = this.morphTimer > 0 ? 0.14 : this.camPitch;
     const activeYaw = isCinematic ? this.camYaw + Math.sin(this.time * 2.2) * 0.45 : this.camYaw;
@@ -2478,6 +2676,11 @@ export class GameEngine {
 
     Vector3.LerpToRef(this.camera.position, this._tmpDesiredPos, Math.min(1, dt * 10), this.camera.position);
     this._tmpLookTarget.set(this.playerPos.x, this.playerPos.y + targetHeight, this.playerPos.z);
+    if (phaseBoss) {
+      this._tmpLookTarget.x += (phaseBoss.position.x - this._tmpLookTarget.x) * 0.28;
+      this._tmpLookTarget.y += (phaseBoss.position.y + 2.2 * phaseBoss.scale - this._tmpLookTarget.y) * 0.28;
+      this._tmpLookTarget.z += (phaseBoss.position.z - this._tmpLookTarget.z) * 0.28;
+    }
     this.camera.setTarget(this._tmpLookTarget);
   }
 

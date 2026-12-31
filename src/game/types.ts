@@ -320,10 +320,25 @@ export interface HudSnapshot {
     score: number;
     stars: number;
     nextLevel: number | null;
+    rank?: 'S' | 'A' | 'B' | 'C';
+    bonusCores?: number;
+    unlockedAchievements?: string[];
   } | null;
 }
 
+export interface MissionRecord {
+  rank: 'S' | 'A' | 'B' | 'C';
+  bestTimeSeconds: number;
+  completedChallenges: string[];
+  attempts: number;
+}
+
 export interface SaveData {
+  schemaVersion: 2;
+  difficulty: 'easy' | 'normal' | 'hard' | 'nightmare';
+  missionRecords: Record<number, MissionRecord>;
+  achievementIds: string[];
+  claimedBossRewardIds: string[];
   unlockedLevel: number;
   completedLevels: Record<number, { stars: number; bestScore: number }>;
   /** Legacy compatibility fields preserved from multi-Ranger saves */

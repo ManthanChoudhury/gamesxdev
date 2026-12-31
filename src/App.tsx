@@ -7,6 +7,7 @@ import { TitleOverlay } from './components/TitleOverlay';
 import { GameEngine } from './game/GameEngine';
 import { SaveManager } from './game/save/SaveManager';
 import { ARMOR_TRIMS, type ArmorTrimId, type GameScreen, type HudSnapshot, type SaveData, type TransformationTier } from './game/types';
+import type { DifficultyId } from './game/progression/DifficultyManager';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -117,6 +118,8 @@ export function App() {
       {screen === 'missions' && (
         <MissionsOverlay
           saveData={saveData}
+          difficulty={saveData.difficulty}
+          onDifficultyChange={(difficulty: DifficultyId) => setSaveData(SaveManager.setDifficulty(difficulty))}
           onStartLevel={handleStartLevel}
           onBack={() => navigate('title')}
         />

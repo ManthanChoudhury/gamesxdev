@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "assets/blender/build_enemy_assets.py",
+  "animationStates": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "heavy_attack",
+    "hit_reaction",
+    "stagger",
+    "block",
+    "dodge",
+    "death"
+  ],
+  "assets": [
+    {
+      "kind": "trooper",
+      "file": "trooper.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "brute",
+      "file": "brute.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "blaster",
+      "file": "blaster.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "assassin",
+      "file": "assassin.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "shield",
+      "file": "shield.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "berserker",
+      "file": "berserker.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "commander",
+      "file": "commander.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "flyer",
+      "file": "flyer.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "specialist",
+      "file": "specialist.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "miniboss",
+      "file": "miniboss.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "boss",
+      "file": "boss.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    },
+    {
+      "kind": "finalboss",
+      "file": "finalboss.glb",
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "heavy_attack",
+        "hit_reaction",
+        "stagger",
+        "block",
+        "dodge",
+        "death"
+      ]
+    }
+  ]
+}

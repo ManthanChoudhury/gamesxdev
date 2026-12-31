@@ -9,6 +9,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { EnemyKind } from '../types';
 import { applyRigCelOutline } from '../vfx/AnimeStyle';
 import { ENEMY_ARCHETYPES, type BossPattern } from './enemyArchetypes';
+import type { EnemyGLBRig } from './EnemyGLBRig';
 
 export type { EnemyKind, BossPattern };
 
@@ -17,6 +18,7 @@ export interface EnemyEntity {
   kind: EnemyKind;
   name: string;
   root: TransformNode;
+  glbRig?: EnemyGLBRig;
   body: Mesh;
   armL: Mesh;
   armR: Mesh;
@@ -49,6 +51,9 @@ export interface EnemyEntity {
   attackCooldown: number;
   windupTimer: number;
   windupDuration: number;
+  attackMotionTimer: number;
+  phaseTransitionTimer: number;
+  phaseRevealVulnerability: number;
   baseCooldown: number;
   hurtTimer: number;
   hitFlashMat: PBRMetallicRoughnessMaterial;
@@ -83,6 +88,7 @@ export interface HazardZone {
   duration: number;
   damage: number;
   detonated: boolean;
+  color: string;
 }
 
 let nextEnemyId = 1;
@@ -91,7 +97,7 @@ export function createEnemy(
   scene: Scene,
   kind: EnemyKind,
   pos: Vector3,
-  opts?: { hp?: number; scale?: number; name?: string; isGiant?: boolean }
+  opts?: { hp?: number; scale?: number; name?: string; isGiant?: boolean; damageScale?: number; speedScale?: number; windupScale?: number }
 ): EnemyEntity {
   const id = nextEnemyId++;
   const spec = ENEMY_ARCHETYPES[kind];
@@ -365,10 +371,10 @@ export function createEnemy(
     poise: spec.poise,
     maxPoise: spec.poise,
     staggerTimer: 0,
-    speed: spec.speed,
+    speed: spec.speed * Math.max(0.5, opts?.speedScale ?? 1),
     attackRange: spec.isBossTier ? (opts?.isGiant ? spec.attackRange * 1.15 : spec.attackRange) : spec.attackRange,
     preferredDist: spec.preferredDist,
-    damage: spec.damage,
+    damage: Math.max(1, Math.round(spec.damage * Math.max(0.5, opts?.damageScale ?? 1))),
     radius: scale * 0.9,
     scale,
     isGiant: Boolean(opts?.isGiant),
@@ -383,7 +389,10 @@ export function createEnemy(
     vulnerableTimer: 0,
     attackCooldown: 0.75 + Math.random() * 0.65,
     windupTimer: 0,
-    windupDuration: spec.windup,
+    windupDuration: spec.windup * Math.max(0.5, opts?.windupScale ?? 1),
+    attackMotionTimer: 0,
+    phaseTransitionTimer: 0,
+    phaseRevealVulnerability: 0,
     baseCooldown: spec.cooldown,
     hurtTimer: 0,
     hitFlashMat: armorMat,
@@ -396,6 +405,8 @@ export function createEnemy(
 
 /** Disposes an enemy's unique materials (armor, glow, shield, telegraph) before disposing its mesh hierarchy. */
 export function disposeEnemy(enemy: EnemyEntity): void {
+  enemy.glbRig?.dispose();
+  enemy.glbRig = undefined;
   const uniqueMats = new Set<NonNullable<Mesh['material']>>();
   const meshes = enemy.root.getChildMeshes(false);
   for (const m of meshes) {
