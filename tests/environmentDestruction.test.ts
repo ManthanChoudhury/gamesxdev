@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
-import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
-import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import { Scene } from '@babylonjs/core/scene';
-import { EnvironmentDestructionSystem } from '../src/game/world/EnvironmentDestructionSystem';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { Scene } from '@babylonjs/core/scene.js';
+import { EnvironmentDestructionSystem } from '../src/game/world/EnvironmentDestructionSystem.ts';
 
 test('environment structures progress through damage states and collapse', () => {
   const engine = new NullEngine();
