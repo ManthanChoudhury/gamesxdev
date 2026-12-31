@@ -73,6 +73,67 @@ export const BOSS_ENCOUNTER_PROFILES: Record<WorldId, BossEncounterProfile> = {
   },
 };
 
+
+export interface BossHazardLayout {
+  anchor: 'player' | 'boss';
+  offsetX: number;
+  offsetZ: number;
+  radius: number;
+  delaySeconds: number;
+  damageMultiplier: number;
+}
+
+/** World-specific signature hazard formations used by the boss nova/arena-control attacks. */
+export function getBossHazardLayout(worldId: WorldId, phase: number): BossHazardLayout[] {
+  const latePhase = phase >= 3;
+  const radiusScale = latePhase ? 1.12 : 1;
+  const layouts: Record<WorldId, BossHazardLayout[]> = {
+    earth: [
+      { anchor: 'player', offsetX: -5, offsetZ: 2, radius: 3.1, delaySeconds: 1.15, damageMultiplier: 0.72 },
+      { anchor: 'player', offsetX: 0, offsetZ: 4.5, radius: 3.5, delaySeconds: 1.05, damageMultiplier: 0.85 },
+      { anchor: 'player', offsetX: 5, offsetZ: 2, radius: 3.1, delaySeconds: 1.15, damageMultiplier: 0.72 },
+    ],
+    desert: [
+      { anchor: 'player', offsetX: -5, offsetZ: 3, radius: 2.8, delaySeconds: 1.0, damageMultiplier: 0.7 },
+      { anchor: 'player', offsetX: -2.5, offsetZ: -1, radius: 3.0, delaySeconds: 1.2, damageMultiplier: 0.72 },
+      { anchor: 'player', offsetX: 0, offsetZ: 4.8, radius: 3.4, delaySeconds: 0.95, damageMultiplier: 0.9 },
+      { anchor: 'player', offsetX: 2.5, offsetZ: -1, radius: 3.0, delaySeconds: 1.2, damageMultiplier: 0.72 },
+      { anchor: 'player', offsetX: 5, offsetZ: 3, radius: 2.8, delaySeconds: 1.0, damageMultiplier: 0.7 },
+    ],
+    frozen: [
+      { anchor: 'boss', offsetX: 0, offsetZ: 0, radius: 3.2, delaySeconds: 1.3, damageMultiplier: 0.82 },
+      { anchor: 'boss', offsetX: -4.5, offsetZ: 0, radius: 2.7, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'boss', offsetX: 4.5, offsetZ: 0, radius: 2.7, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'boss', offsetX: 0, offsetZ: -4.5, radius: 2.7, delaySeconds: 1.15, damageMultiplier: 0.68 },
+    ],
+    fortress: [
+      { anchor: 'player', offsetX: -4.5, offsetZ: 0, radius: 3.2, delaySeconds: 0.95, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 4.5, offsetZ: 0, radius: 3.2, delaySeconds: 0.95, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 0, offsetZ: -4.5, radius: 3.2, delaySeconds: 1.1, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 0, offsetZ: 4.5, radius: 3.2, delaySeconds: 1.1, damageMultiplier: 0.78 },
+    ],
+    galactic: [
+      { anchor: 'player', offsetX: -5, offsetZ: 0, radius: 2.6, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'player', offsetX: 5, offsetZ: 0, radius: 2.6, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'player', offsetX: 0, offsetZ: -5, radius: 2.6, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'player', offsetX: 0, offsetZ: 5, radius: 2.6, delaySeconds: 1.0, damageMultiplier: 0.68 },
+      { anchor: 'boss', offsetX: 0, offsetZ: 0, radius: 3.4, delaySeconds: 1.35, damageMultiplier: 0.88 },
+    ],
+    final: [
+      { anchor: 'player', offsetX: -5.5, offsetZ: 0, radius: 3.0, delaySeconds: 0.9, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 5.5, offsetZ: 0, radius: 3.0, delaySeconds: 0.9, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 0, offsetZ: -5.5, radius: 3.0, delaySeconds: 0.9, damageMultiplier: 0.78 },
+      { anchor: 'player', offsetX: 0, offsetZ: 5.5, radius: 3.0, delaySeconds: 0.9, damageMultiplier: 0.78 },
+      { anchor: 'boss', offsetX: 0, offsetZ: 0, radius: 4.0, delaySeconds: 1.45, damageMultiplier: 0.95 },
+    ],
+  };
+  return layouts[worldId].map((hazard) => ({
+    ...hazard,
+    radius: hazard.radius * radiusScale,
+    damageMultiplier: hazard.damageMultiplier * (latePhase ? 1.08 : 1),
+  }));
+}
+
 export function getBossPhaseProfile(worldId: WorldId, phase: number): BossPhaseProfile {
   const profile = BOSS_ENCOUNTER_PROFILES[worldId];
   return profile.phases[phase === 3 ? 3 : 2];
