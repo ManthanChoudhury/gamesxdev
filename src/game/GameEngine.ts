@@ -20,12 +20,14 @@ import {
   type HeroComputedStats,
 } from './combat/combatSystem';
 import { getLevelSpec, WORLD_MAP } from './data/campaign';
+import { getNewAchievements } from './progression/AchievementManager';
+import { getDifficultyTuning, type DifficultyId } from './progression/DifficultyManager';
+import { evaluateMission } from './progression/MissionProgression';
 import { RED_RANGER } from './data/rangers';
 import {
   assignAttackTokens,
   ENEMY_ARCHETYPES,
   evaluateBossPhase,
-  getNextBossPattern,
   shouldBerserkerEnrage,
 } from './entities/enemyArchetypes';
 import {
@@ -36,6 +38,8 @@ import {
   type HazardZone,
   type ProjectileEntity,
 } from './entities/EnemyManager';
+import { getBossPhaseProfile, getWorldBossPattern } from './entities/BossEncounterProfiles';
+import { calculateTacticalMoveVector } from './entities/EnemyTactics';
 import { RangerRig } from './entities/RangerMesh';
 import { RedRangerGlbRig } from './entities/RedRangerGlbRig';
 import { buildIndividualZord, buildMegazord, type MechRig } from './entities/ZordMesh';
@@ -205,6 +209,15 @@ export class GameEngine {
   // Entities
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
+  private difficultyId: DifficultyId = 'normal';
+  private difficultyTuning = getDifficultyTuning('normal');
+  private damageTaken = 0;
+  private ultimateUses = 0;
+  private highestCombo = 0;
+  private enemiesDefeated = 0;
+  private bossesDefeated = 0;
+  private missionBeaconsActivated = 0;
+  private missionBeaconsRequired = 0;
   private orbs: EnergyOrb[] = [];
   private hazards: HazardZone[] = [];
 
@@ -226,6 +239,8 @@ export class GameEngine {
     const save = SaveManager.load();
     this.graphicsQuality = save.graphicsQuality ?? 'high';
     this.armorTrim = save.armorTrim ?? 'crimson';
+    this.difficultyId = save.difficulty ?? 'normal';
+    this.difficultyTuning = getDifficultyTuning(this.difficultyId);
     this.heroStats = computeHeroStats(
       RED_RANGER.baseHp,
       RED_RANGER.baseSpeed,
@@ -552,6 +567,15 @@ export class GameEngine {
     this.comboTimer = 0;
     this.waveIndex = 0;
     this.lastRewards = null;
+    this.difficultyId = SaveManager.load().difficulty ?? 'normal';
+    this.difficultyTuning = getDifficultyTuning(this.difficultyId);
+    this.damageTaken = 0;
+    this.ultimateUses = 0;
+    this.highestCombo = 0;
+    this.enemiesDefeated = 0;
+    this.bossesDefeated = 0;
+    this.missionBeaconsActivated = 0;
+    this.missionBeaconsRequired = 0;
 
     this.clearCombatEntities();
     this.dismissMechs();
@@ -794,7 +818,7 @@ export class GameEngine {
     const wave = this.levelSpec.waves[index];
     if (!wave) return;
 
-    const hpScale = 1 + (this.levelSpec.level - 1) * 0.1;
+    const hpScale = (1 + (this.levelSpec.level - 1) * 0.1) * this.difficultyTuning.enemyHealthMultiplier;
     const spawnAtRing = (count: number, kind: EnemyKind) => {
       if (count <= 0) return;
       const spec = ENEMY_ARCHETYPES[kind];
@@ -804,6 +828,9 @@ export class GameEngine {
         const pos = new Vector3(Math.cos(a) * r, spec.hoverHeight, Math.sin(a) * r);
         const enemy = createEnemy(this.scene, kind, pos, {
           hp: Math.round(spec.hp * hpScale),
+          damageScale: this.difficultyTuning.enemyDamageMultiplier,
+          speedScale: this.difficultyTuning.enemySpeedMultiplier,
+          windupScale: this.difficultyTuning.enemyWindupMultiplier,
         });
         this.enemies.push(enemy);
         this.vfx.pillar(new Vector3(pos.x, 0, pos.z), spec.glowHex, 1.05, 14, 0.5);
@@ -831,9 +858,12 @@ export class GameEngine {
       const bossPos = new Vector3(0, 0, 24);
       const boss = createEnemy(this.scene, bKind, bossPos, {
         name: wave.bossName,
-        hp: wave.bossHp ?? bSpec.hp,
+        hp: Math.round((wave.bossHp ?? bSpec.hp) * this.difficultyTuning.enemyHealthMultiplier),
         scale: wave.bossScale ?? bSpec.defaultScale,
         isGiant: wave.isGiantBoss,
+        damageScale: this.difficultyTuning.enemyDamageMultiplier,
+        speedScale: this.difficultyTuning.enemySpeedMultiplier,
+        windupScale: this.difficultyTuning.enemyWindupMultiplier,
       });
       this.enemies.push(boss);
       this.vfx.pillar(bossPos, bSpec.glowHex, bKind === 'finalboss' ? 4.4 : 3.5, 40, 1.2);
@@ -860,6 +890,7 @@ export class GameEngine {
     }
 
     if (wave.beaconCount && wave.beaconCount > 0 && this.env) {
+      this.missionBeaconsRequired += wave.beaconCount;
       this.env.spawnBeacons(wave.beaconCount);
       this.beaconsActivated = 0;
       this.beaconsTotal = wave.beaconCount;
@@ -946,6 +977,7 @@ export class GameEngine {
       if (Vector3.Distance(this.playerPos, b.position) < 5.5) {
         b.activated = true;
         this.beaconsActivated++;
+        this.missionBeaconsActivated++;
         const mat = b.crystal.material as StandardMaterial;
         mat.diffuseColor = Color3.FromHexString('#22c55e');
         mat.emissiveColor = Color3.FromHexString('#22c55e').scale(2.0);
@@ -1290,6 +1322,7 @@ export class GameEngine {
       this.showBanner('LOW IGNIS ENERGY', `Requires ${spec.energyCost} Energy for Solaris Meteor`, '#f59e0b');
       return;
     }
+    this.ultimateUses++;
     this.cooldowns.ultimate = this.maxCooldowns.ultimate;
     if (!this.isMegazordActive) this.energy = Math.max(0, this.energy - spec.energyCost);
 
@@ -1565,6 +1598,7 @@ export class GameEngine {
     }
 
     this.combo++;
+    this.highestCombo = Math.max(this.highestCombo, this.combo);
     this.comboTimer = 4.0;
     this.score += dmg * (1 + Math.min(4, Math.floor(this.combo / 5)));
     this.energy = Math.min(this.maxEnergy, this.energy + (guard.blocked ? 2 : crit ? 7 : 4.5));
@@ -1582,6 +1616,8 @@ export class GameEngine {
     }
 
     if (e.hp <= 0) {
+      this.enemiesDefeated++;
+      if (e.isBossTier) this.bossesDefeated++;
       this.vfx.explosion(
         e.position.add(new Vector3(0, 1.3 * e.scale, 0)),
         e.isBossTier ? '#fbbf24' : '#f97316',
@@ -1651,24 +1687,66 @@ export class GameEngine {
     this.sound.setMusicMode('off');
     this.exitPointerLock();
     this.sound.playVictory();
-    const hpRatio = this.hp / Math.max(1, this.maxHp);
-    const stars = hpRatio > 0.65 ? 3 : hpRatio > 0.3 ? 2 : 1;
+
+    const metrics = {
+      elapsedSeconds: this.elapsed,
+      damageTaken: this.damageTaken,
+      maxHp: this.maxHp,
+      score: this.score,
+      maxCombo: this.highestCombo,
+      enemiesDefeated: this.enemiesDefeated,
+      bossDefeated: this.bossesDefeated > 0,
+      beaconsActivated: this.missionBeaconsActivated,
+      beaconsTotal: this.missionBeaconsRequired,
+      ultimateUses: this.ultimateUses,
+    };
+    const hasBeacons = this.levelSpec.waves.some((wave) => (wave.beaconCount ?? 0) > 0);
+    const evaluation = evaluateMission(this.levelSpec.level, metrics, {
+      isBossLevel: Boolean(this.levelSpec.isBossLevel),
+      hasBeacons,
+    });
+    const rewardXp = Math.round(this.levelSpec.rewardXp * this.difficultyTuning.rewardMultiplier);
     const { coresEarned } = SaveManager.recordCompletion(
       this.levelSpec.level,
-      stars,
+      evaluation.stars,
       this.score,
-      this.levelSpec.rewardXp
+      rewardXp,
+      this.difficultyTuning.rewardMultiplier
     );
+
+    const saved = SaveManager.load();
+    const achievements = getNewAchievements({
+      level: this.levelSpec.level,
+      isBossLevel: Boolean(this.levelSpec.isBossLevel),
+      difficulty: this.difficultyId,
+      rank: evaluation.rank,
+      metrics,
+      completedMissionCount: Object.keys(saved.completedLevels).length,
+    }, saved.achievementIds);
+
+    const persisted = SaveManager.recordMissionResult(this.levelSpec.level, {
+      rank: evaluation.rank,
+      elapsedSeconds: this.elapsed,
+      completedChallenges: evaluation.challengeResults.filter((challenge) => challenge.completed).map((challenge) => challenge.id),
+      achievementIds: achievements.map((achievement) => achievement.id),
+      bonusMorphCores: evaluation.bonusMorphCores,
+    });
+    const bonusCores = persisted.bossRewardCores + persisted.challengeRewardCores;
+    const totalCores = coresEarned + bonusCores;
+    const unlockedTitles = persisted.newlyUnlockedAchievements.map((achievement) => achievement.title);
     this.lastRewards = {
-      xp: this.levelSpec.rewardXp,
-      cores: coresEarned,
+      xp: rewardXp,
+      cores: totalCores,
       score: this.score,
-      stars,
+      stars: evaluation.stars,
       nextLevel: this.levelSpec.level < 30 ? this.levelSpec.level + 1 : null,
+      rank: evaluation.rank,
+      bonusCores,
+      unlockedAchievements: unlockedTitles,
     };
     this.showBanner(
       'MISSION COMPLETE!',
-      `+${this.levelSpec.rewardXp} XP · +${coresEarned} Morph Cores`,
+      `RANK ${evaluation.rank} · +${rewardXp} XP · +${totalCores} Morph Cores${unlockedTitles.length ? ` · ${unlockedTitles.length} ACHIEVEMENT(S)` : ''}`,
       '#22c55e'
     );
     this.emitHud();
@@ -1692,12 +1770,13 @@ export class GameEngine {
       }
       return;
     }
-    let dmg = rawAmount;
+    let dmg = rawAmount * this.difficultyTuning.incomingDamageMultiplier;
     if (this.shieldTimer > 0) dmg *= 0.25;
     if (this.isMegazordActive) dmg *= 0.22;
     else if (this.isZordActive) dmg *= 0.45;
     dmg = dmg / TRANSFORMATION_MULTIPLIERS[this.tier].defense;
     const finalDmg = Math.max(1, Math.round(dmg));
+    this.damageTaken += finalDmg;
 
     this.hp = Math.max(0, this.hp - finalDmg);
     this.hurtTimer = 0.24;
@@ -2082,7 +2161,12 @@ export class GameEngine {
         attackCooldown: e.attackCooldown,
       };
     });
-    const attackTokens = assignAttackTokens(tokenCandidates, 2);
+    const attackTokens = assignAttackTokens(tokenCandidates, this.difficultyTuning.maxConcurrentMelee);
+    const tacticalNeighbors = this.enemies.map((neighbor) => ({
+      id: neighbor.id,
+      kind: neighbor.kind,
+      position: { x: neighbor.position.x, z: neighbor.position.z },
+    }));
 
     for (const e of this.enemies) {
       // Decay hit flash
@@ -2129,6 +2213,35 @@ export class GameEngine {
         e.body.rotation.x = 0;
       }
 
+      // Procedural fallback attack motion: windup poses resolve into a distinct strike and recovery.
+      if (e.attackMotionTimer > 0) {
+        e.attackMotionTimer = Math.max(0, e.attackMotionTimer - dt);
+        const duration = e.kind === 'brute' || e.isBossTier ? 0.58 : 0.38;
+        const progress = 1 - e.attackMotionTimer / duration;
+        e.armR.rotation.x = Math.sin(Math.min(1, progress) * Math.PI) * (e.isBossTier ? 1.15 : 1.35);
+        e.body.rotation.x = Math.sin(Math.min(1, progress) * Math.PI) * 0.12;
+        if (e.attackMotionTimer <= 0) {
+          e.armR.rotation.x = 0;
+          e.body.rotation.x = 0;
+        }
+      }
+
+      // Boss phase reveal: hold attacks during the cinematic pulse, then expose a punish window.
+      if (e.phaseTransitionTimer > 0) {
+        e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
+        const pulse = 1 + Math.sin(this.time * 21) * 0.055;
+        e.root.scaling.setAll(e.scale * pulse);
+        e.telegraphRing.setEnabled(false);
+        if (e.phaseTransitionTimer > 0) {
+          e.root.position.set(e.position.x, e.hoverHeight, e.position.z);
+          e.root.rotation.y = e.yaw;
+          continue;
+        }
+        e.root.scaling.setAll(e.scale);
+        e.vulnerableTimer = e.phaseRevealVulnerability;
+        e.phaseRevealVulnerability = 0;
+      }
+
       // Boss / Mini-Boss multi-phase escalation
       if (e.isBossTier) {
         const phaseCheck = evaluateBossPhase(e.kind, e.phase, e.hp, e.maxHp);
@@ -2136,12 +2249,17 @@ export class GameEngine {
           e.phase = phaseCheck.nextPhase;
           e.speed *= 1.14;
           e.damage = Math.round(e.damage * 1.12);
+          const phaseProfile = getBossPhaseProfile(this.levelSpec.worldId, phaseCheck.nextPhase);
           e.vulnerableTimer = 0;
-          e.attackCooldown = 0.45;
-          this.impactFlashTimer = 0.16;
-          this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
-          this.vfx.shockwave(e.position, e.kind === 'finalboss' ? '#facc15' : '#ef4444', 18, 0.82, 0.6);
-          this.showBanner(`${e.name} — PHASE ${e.phase}!`, phaseCheck.bannerText, e.kind === 'finalboss' ? '#facc15' : '#ef4444');
+          e.phaseTransitionTimer = 1.65;
+          e.phaseRevealVulnerability = phaseProfile.vulnerabilitySeconds;
+          e.windupTimer = 0;
+          e.attackCooldown = Math.max(e.attackCooldown, e.phaseTransitionTimer);
+          e.telegraphRing.setEnabled(false);
+          this.impactFlashTimer = 0.22;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.68);
+          this.vfx.shockwave(e.position, phaseProfile.accent, 21, 0.95, 0.72);
+          this.showBanner(`${e.name} — ${phaseProfile.title}!`, `${phaseProfile.subtitle} · ${phaseProfile.signature}`, phaseProfile.accent);
         }
       }
 
@@ -2196,7 +2314,7 @@ export class GameEngine {
         e.armR.rotation.x = -1.6;
         if (e.windupTimer <= 0) {
           e.telegraphRing.setEnabled(false);
-          e.armR.rotation.x = 0;
+          e.attackMotionTimer = e.kind === 'brute' || e.isBossTier ? 0.58 : 0.38;
           const phaseCdScale = e.isBossTier ? (e.phase >= 3 ? 0.72 : e.phase === 2 ? 0.85 : 1.0) : e.enraged ? 0.72 : 1.0;
           e.attackCooldown = e.baseCooldown * phaseCdScale;
 
@@ -2283,7 +2401,7 @@ export class GameEngine {
               }
               e.vulnerableTimer = 1.5;
             }
-            e.bossPattern = getNextBossPattern(e.kind, pat, e.phase);
+            e.bossPattern = getWorldBossPattern(this.levelSpec.worldId, pat, e.phase);
           } else {
             const shockHex =
               e.kind === 'commander'
@@ -2302,19 +2420,21 @@ export class GameEngine {
       } else {
         e.attackCooldown = Math.max(0, e.attackCooldown - dt);
         const effSpeed = e.speed * auraSpeedMult * (e.enraged ? 1.28 : 1.0) * (e.vulnerableTimer > 0 ? 0.35 : 1.0);
-        const strafeDir = new Vector3(-dir.z * e.strafeSign, 0, dir.x * e.strafeSign);
-
-        if (dist > e.preferredDist) {
-          e.position.addInPlace(dir.scale(effSpeed * dt));
-          if (e.strafeFactor > 0.2) {
-            e.position.addInPlace(strafeDir.scale(effSpeed * e.strafeFactor * 0.45 * dt));
-          }
-        } else if ((e.kind === 'blaster' || e.kind === 'flyer' || e.kind === 'specialist') && dist < e.preferredDist * 0.62) {
-          e.position.addInPlace(dir.scale(-effSpeed * 0.68 * dt));
-          e.position.addInPlace(strafeDir.scale(effSpeed * e.strafeFactor * 0.6 * dt));
-        } else if (!hasToken) {
-          // Orbit/circle patiently while waiting for an attack token (no dogpiling)
-          e.position.addInPlace(strafeDir.scale(effSpeed * Math.max(0.32, e.strafeFactor) * 0.72 * dt));
+        const tacticalVector = calculateTacticalMoveVector({
+          id: e.id,
+          kind: e.kind,
+          position: { x: e.position.x, z: e.position.z },
+          playerPosition: { x: this.playerPos.x, z: this.playerPos.z },
+          preferredDistance: e.preferredDist,
+          strafeSign: e.strafeSign,
+          neighbors: tacticalNeighbors,
+        });
+        const targetDistance = e.kind === 'commander' ? Math.max(e.preferredDist, 8) : e.preferredDist;
+        const wantsToReposition = dist > targetDistance + 0.65 || dist < targetDistance - 0.65 || !hasToken;
+        if (wantsToReposition) {
+          const movementScale = !hasToken && Math.abs(dist - targetDistance) <= 0.65 ? 0.52 : 1;
+          e.position.x += tacticalVector.x * effSpeed * movementScale * dt;
+          e.position.z += tacticalVector.z * effSpeed * movementScale * dt;
         }
 
         const engageMax =
