@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "assets/blender/build_enemy_assets.py",
+  "animationStates": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "heavy_attack",
+    "hit_reaction",
+    "stagger",
+    "block",
+    "dodge",
+    "death"
+  ],
+  "assets": []
+}
