@@ -2381,17 +2381,6 @@ export class GameEngine {
       toPlayer.y = 0;
       const dist = toPlayer.length();
       const dir = dist > 0.01 ? toPlayer.scale(1 / dist) : new Vector3(0, 0, 1);
-      if (e.glbRig) {
-        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
-        else if (e.shotTimer > 0) e.glbRig.play('shoot', false, 1.08);
-        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
-          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
-        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
-          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
-        } else {
-          e.glbRig.play('idle');
-        }
-      }
       const targetYaw = Math.atan2(dir.x, dir.z);
 
       // Shield guardians turn more deliberately so flanking dashes reward the player
@@ -2556,6 +2545,20 @@ export class GameEngine {
               : e.attackRange + 0.9;
         if (hasToken && e.vulnerableTimer <= 0 && dist <= engageMax && e.attackCooldown <= 0) {
           e.windupTimer = e.windupDuration * (e.isBossTier && e.phase >= 3 ? 0.8 : 1.0);
+        }
+      }
+
+      // Select the final pose after wind-up resolution so a ranged fire event
+      // can replace the attack anticipation pose in this same update tick.
+      if (e.glbRig) {
+        if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
+        else if (e.shotTimer > 0) e.glbRig.play('shoot', false, 1.08);
+        else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
+          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
+        } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
+          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
+        } else {
+          e.glbRig.play('idle');
         }
       }
 
