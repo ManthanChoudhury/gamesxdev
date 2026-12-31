@@ -18,7 +18,7 @@ export class EnvironmentDebrisSystem {
   private readonly bodies: DebrisBody[] = [];
   private readonly material: StandardMaterial;
 
-  constructor(scene: Scene, quality: 'high' | 'balanced' | 'performance', color: Color3) {
+  constructor(scene: Scene, quality: 'high' | 'balanced' | 'performance', color: Color3, biome: string) {
     const capacity = quality === 'high' ? 30 : quality === 'balanced' ? 18 : 8;
     this.material = new StandardMaterial('environment_debris_material', scene);
     this.material.diffuseColor = color;
@@ -26,11 +26,20 @@ export class EnvironmentDebrisSystem {
     this.material.specularColor = new Color3(0.12, 0.12, 0.12);
 
     for (let i = 0; i < capacity; i++) {
-      const mesh = MeshBuilder.CreatePolyhedron(
-        `environment_debris_${i}`,
-        { type: i % 2 === 0 ? 1 : 2, size: 0.28 + (i % 3) * 0.08 },
-        scene
-      );
+      const size = 0.28 + (i % 3) * 0.08;
+      const mesh =
+        biome === 'earth' || biome === 'galactic'
+          ? MeshBuilder.CreateBox(
+              `environment_debris_${i}`,
+              { width: size * 1.4, height: size * 0.75, depth: size },
+              scene
+            )
+          : MeshBuilder.CreatePolyhedron(
+              `environment_debris_${i}`,
+              { type: biome === 'frozen' ? 1 : biome === 'fortress' ? 3 : 2, size },
+              scene
+            );
+      if (biome === 'frozen' || biome === 'final') mesh.scaling.y = 1.45;
       mesh.material = this.material;
       mesh.isPickable = false;
       mesh.setEnabled(false);
