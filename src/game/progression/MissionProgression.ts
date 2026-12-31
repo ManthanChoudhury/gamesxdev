@@ -1,4 +1,5 @@
 import type { DifficultyId } from './DifficultyManager';
+import type { LevelSpec } from '../types';
 
 export type MissionRank = 'S' | 'A' | 'B' | 'C';
 export type MissionChallengeId =
@@ -92,6 +93,13 @@ export function getMissionChallenges(
   // Later campaign missions ask for a stronger execution standard.
   if (level >= 16 && !options.isBossLevel) ids.push('no-ultimate');
   return [...new Set(ids)].map((id) => MISSION_CHALLENGES[id]);
+}
+
+export function hasMandatoryBeaconObjective(
+  level: Pick<LevelSpec, 'focusTag' | 'objective' | 'isBossLevel'>
+): boolean {
+  if (level.isBossLevel) return false;
+  return /beacon|relay/i.test(`${level.focusTag} ${level.objective}`);
 }
 
 export function getMissionTimeTarget(level: number): number {
