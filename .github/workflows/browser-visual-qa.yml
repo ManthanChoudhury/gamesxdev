@@ -2,14 +2,14 @@ name: Browser Visual QA
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/anime-enemy-combat-polish]
     paths:
       - 'src/**'
       - 'public/models/enemies/**'
       - 'tests/browser/**'
       - '.github/workflows/browser-visual-qa.yml'
   push:
-    branches: [feature/anime-enemy-combat-polish]
+    branches: [feature/anime-enemy-combat-polish, feature/red-ranger-sword-combat]
     paths:
       - 'src/**'
       - 'public/models/enemies/**'
