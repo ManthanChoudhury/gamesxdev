@@ -92,7 +92,38 @@ try {
     assert.equal(modelResponses.get(kind), 200, `${kind}.glb did not return HTTP 200`);
   }
 
-  await page.waitForTimeout(1200);
+  // Stage a camera-facing formation so the screenshots judge silhouettes rather than
+  // distant perimeter spawns. The models and animation groups remain the actual loaded GLBs.
+  qa.visualFormation = await page.evaluate((kinds) => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const xPositions = [-3.2, 0, 3.2];
+    const zPosition = 7.5;
+    const chosen = kinds.map((kind) => game.enemies.find((entry) => entry.kind === kind && entry.glbRig));
+    for (const enemy of game.enemies) {
+      if (!chosen.includes(enemy)) {
+        enemy.root.setEnabled(false);
+        continue;
+      }
+      const index = kinds.indexOf(enemy.kind);
+      const x = xPositions[index];
+      enemy.root.setEnabled(true);
+      enemy.position.set(x, enemy.hoverHeight, zPosition);
+      enemy.velocity.set(0, 0, 0);
+      enemy.yaw = Math.atan2(-x, -zPosition);
+      enemy.windupTimer = 0;
+      enemy.attackMotionTimer = 0;
+      enemy.shotTimer = 0;
+      enemy.attackCooldown = 8;
+      enemy.root.position.set(x, enemy.hoverHeight, zPosition);
+      enemy.root.rotation.y = enemy.yaw;
+    }
+    game.playerPos.set(0, 0, 0);
+    game.playerYaw = 0;
+    game.camYaw = 0;
+    return chosen.map((enemy) => ({ kind: enemy.kind, x: enemy.position.x, z: enemy.position.z }));
+  }, qa.expectedEnemyKinds);
+
+  await page.waitForTimeout(650);
   await page.screenshot({ path: path.join(screenshotsDir, '02-desert-enemy-encounter.png'), fullPage: true });
 
   // Trigger combat through the actual HUD buttons, then verify the selected GLB clip.
@@ -133,7 +164,7 @@ try {
   assert.ok(qa.rangedFire.shotTimer > 0, 'Blaster shoot animation window was not set');
   assert.ok(qa.rangedFire.projectileCountAfter > qa.rangedFire.projectileCountBefore, 'Blaster did not spawn a projectile');
 
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(screenshotsDir, '05-blaster-shooting.png'), fullPage: true });
 
   qa.modelResponses = Object.fromEntries(modelResponses);
