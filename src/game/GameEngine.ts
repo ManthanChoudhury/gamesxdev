@@ -1356,6 +1356,7 @@ export class GameEngine {
         color,
         comboStep: 2,
         forwardOffset: 0,
+        yaw: this.playerYaw,
         hitEnemyIds: new Set<number>(),
       });
     } else {
@@ -1417,6 +1418,7 @@ export class GameEngine {
         color,
         comboStep: 2,
         forwardOffset: 0,
+        yaw: this.playerYaw,
         hitEnemyIds: new Set<number>(),
       });
       return;
