@@ -9,7 +9,7 @@ on:
       - 'tests/browser/**'
       - '.github/workflows/browser-visual-qa.yml'
   push:
-    branches: [feature/anime-enemy-combat-polish, feature/red-ranger-sword-combat]
+    branches: [feature/anime-enemy-combat-polish, feature/red-ranger-sword-combat, feature/trooper-humanoid-redesign]
     paths:
       - 'src/**'
       - 'public/models/enemies/**'
