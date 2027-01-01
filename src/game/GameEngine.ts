@@ -168,6 +168,8 @@ export class GameEngine {
     color: string;
     comboStep: number;
     forwardOffset: number;
+    /** Facing captured when the swing starts so hitboxes and VFX follow the same arc as the animation. */
+    yaw: number;
     hitEnemyIds: Set<number>;
   }> = [];
   private aerialSlamPending = false;
@@ -1352,6 +1354,7 @@ export class GameEngine {
       color: strikeColor,
       comboStep: spec.comboStep,
       forwardOffset: spec.forwardOffset,
+      yaw: this.playerYaw,
       hitEnemyIds: new Set<number>(),
     });
 
@@ -1410,6 +1413,7 @@ export class GameEngine {
         color,
         comboStep: 2,
         forwardOffset: 0,
+        yaw: this.playerYaw,
         hitEnemyIds: new Set<number>(),
       });
     } else {
@@ -1471,6 +1475,7 @@ export class GameEngine {
         color,
         comboStep: 2,
         forwardOffset: 0,
+        yaw: this.playerYaw,
         hitEnemyIds: new Set<number>(),
       });
       return;
@@ -1502,8 +1507,8 @@ export class GameEngine {
       if (s.timer > 0) continue;
       this.pendingStrikes.splice(i, 1);
 
-      const fwdX = Math.sin(this.playerYaw);
-      const fwdZ = Math.cos(this.playerYaw);
+      const fwdX = Math.sin(s.yaw);
+      const fwdZ = Math.cos(s.yaw);
       this._tmpStrikePos.set(
         this.playerPos.x + fwdX * s.forwardOffset,
         this.playerPos.y,
@@ -1516,9 +1521,15 @@ export class GameEngine {
 
       if (s.moveKind === 'light1' || s.moveKind === 'light2' || s.moveKind === 'light3' || s.moveKind === 'sprint') {
         this.sound.playAttack(s.comboStep, false);
-        this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, s.moveKind === 'sprint' ? 4.8 : 3.2 + (s.comboStep === 2 ? 1.2 : 0), 0.22);
+        const slashScale = s.moveKind === 'sprint' ? 4.8 : 3.2 + (s.comboStep === 2 ? 1.2 : 0);
+        this.vfx.slashArc(this._tmpStrikePos, s.yaw, s.color, slashScale, 0.22);
+        // A smaller follow-through echo adds blade momentum without creating another damage window.
+        if (s.comboStep === 2 || s.moveKind === 'sprint') {
+          const echoPos = this._tmpStrikePos.add(new Vector3(-Math.sin(s.yaw) * 0.42, 0.18, -Math.cos(s.yaw) * 0.42));
+          this.vfx.slashArc(echoPos, s.yaw, '#fff1b8', slashScale * 0.72, 0.16, 0.08);
+        }
         if (hasSocket) {
-          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, s.color, 1.45, 0.18, -0.12);
+          this.vfx.slashArc(this._tmpWeaponPos, s.yaw, s.color, 1.45, 0.18, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, s.color, s.comboStep === 2 || s.moveKind === 'sprint' ? 7 : 4);
         }
         if (s.moveKind === 'sprint') {
@@ -1533,9 +1544,9 @@ export class GameEngine {
         this.sound.playHeavy();
         const isCharged = s.moveKind === 'charged';
         this.vfx.shockwave(this._tmpStrikePos, s.color, isCharged ? 9.2 : 6.8, isCharged ? 0.52 : 0.42, isCharged ? 0.48 : 0.36);
-        this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, isCharged ? 6.4 : 4.6);
+        this.vfx.animeCrossSlash(this.playerPos, s.yaw, s.color, isCharged ? 6.4 : 4.6);
         if (hasSocket) {
-          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, '#fde047', isCharged ? 2.1 : 1.75, 0.22, -0.12);
+          this.vfx.slashArc(this._tmpWeaponPos, s.yaw, '#fde047', isCharged ? 2.1 : 1.75, 0.22, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fde047', isCharged ? 10 : 8);
         }
         if (isCharged) {
@@ -1551,9 +1562,9 @@ export class GameEngine {
         this.speedLinesTimer = 0.55;
         this.shakeIntensity = s.shake;
         this.vfx.shockwave(this._tmpStrikePos, '#fde047', 9.2, 0.52, 0.48);
-        this.vfx.animeCrossSlash(this._tmpStrikePos, this.playerYaw, '#ff5522', 6.4);
+        this.vfx.animeCrossSlash(this._tmpStrikePos, s.yaw, '#ff5522', 6.4);
         if (hasSocket) {
-          this.vfx.slashArc(this._tmpWeaponPos, this.playerYaw, '#fef08a', 2.35, 0.24, -0.12);
+          this.vfx.slashArc(this._tmpWeaponPos, s.yaw, '#fef08a', 2.35, 0.24, -0.12);
           this.vfx.sparkBurst(this._tmpWeaponPos, '#fef08a', 10);
         }
         this.damageEnemiesInRadius(this._tmpStrikePos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'ultimate');
@@ -1561,7 +1572,7 @@ export class GameEngine {
         this.addFloatingText(this.playerPos.add(new Vector3(0, 3.0, 0)), 'SWORD FINISHER!', '#fde047', true);
       } else if (s.moveKind === 'special') {
         [-0.36, 0, 0.36].forEach((offset) => {
-          const yaw = this.playerYaw + offset;
+          const yaw = s.yaw + offset;
           const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
           const origin = hasSocket
             ? this._tmpWeaponPos.clone()
@@ -1569,14 +1580,14 @@ export class GameEngine {
           this.vfx.sparkBurst(origin, s.color, 5);
           this.spawnProjectile(origin, dir.scale(29), true, Math.round(s.dmg * 1.15), s.color, 1.25);
         });
-        this.vfx.slashArc(this.playerPos, this.playerYaw, s.color, 6.8, 0.35);
+        this.vfx.slashArc(this.playerPos, s.yaw, s.color, 6.8, 0.35);
         this.shakeIntensity = s.shake;
         this.damageEnemiesInRadius(this.playerPos, s.range, Math.round(s.dmg * 0.7), true, s.poiseDamage, true, s.hitEnemyIds, 'special');
       } else if (s.moveKind === 'ultimate') {
         this.shakeIntensity = s.shake;
         this.vfx.pillar(this.playerPos, s.color, 5.4, 44, 1.2);
         this.vfx.shockwave(this.playerPos, '#fef08a', 22, 0.9, 0.72);
-        this.vfx.animeCrossSlash(this.playerPos, this.playerYaw, s.color, 7);
+        this.vfx.animeCrossSlash(this.playerPos, s.yaw, s.color, 7);
         this.damageEnemiesInRadius(this.playerPos, s.range, s.dmg, true, s.poiseDamage, true, s.hitEnemyIds, 'ultimate');
         this.enemies.forEach((e) => {
           this.vfx.beam(this.playerPos.add(new Vector3(0, 12, 0)), e.position.add(new Vector3(0, 1.5, 0)), s.color, 0.95, 0.48);
