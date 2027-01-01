@@ -33,11 +33,16 @@ import {
 import {
   createEnemy,
   disposeEnemy,
+  isEnemyAlive,
+  transitionEnemyToDefeated,
+  updateDyingEnemyState,
   type EnemyEntity,
   type EnergyOrb,
   type HazardZone,
   type ProjectileEntity,
 } from './entities/EnemyManager';
+import { computeEnemyLodTier, getEnemyAnimUpdateInterval } from './entities/EnemyLod';
+import { resolveEnemyManifestUrl, type EnemyAssetStats } from './entities/EnemyAssetManager';
 import { getBossHazardLayout, getBossPhaseProfile, getWorldBossPattern } from './entities/BossEncounterProfiles';
 import { calculateTacticalMoveVector } from './entities/EnemyTactics';
 import { RangerRig } from './entities/RangerMesh';
@@ -209,8 +214,12 @@ export class GameEngine {
 
   // Entities
   private enemies: EnemyEntity[] = [];
+  private dyingEnemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
   private enemyModelKindsPromise: Promise<Set<EnemyKind>> | null = null;
+  private levelLoadEpoch = 0;
+  private enemyAssetStatsGetter: (() => EnemyAssetStats) | null = null;
+  private invalidateEnemyLoadsFn: ((epoch: number) => void) | null = null;
   private difficultyId: DifficultyId = 'normal';
   private difficultyTuning = getDifficultyTuning('normal');
   private damageTaken = 0;
@@ -278,6 +287,23 @@ export class GameEngine {
       isZordActive: this.isZordActive,
       isMegazordActive: this.isMegazordActive,
     }));
+    this.perf.setEnemyAssetStatsProvider(() =>
+      this.enemyAssetStatsGetter
+        ? this.enemyAssetStatsGetter()
+        : {
+            requested: 0,
+            cacheHits: 0,
+            completed: 0,
+            failed: 0,
+            cancelled: 0,
+            inFlight: 0,
+            queued: 0,
+            totalLoadMs: 0,
+            lastLoadMs: 0,
+            maxConcurrentLoads: 2,
+            perKindLoadMs: {},
+          }
+    );
 
     this.setupEnvironmentForWorld('earth');
     this.spawnRangerRig(this.tier);
@@ -781,8 +807,12 @@ export class GameEngine {
   }
 
   private clearCombatEntities() {
+    this.levelLoadEpoch++;
+    this.invalidateEnemyLoadsFn?.(this.levelLoadEpoch);
     this.enemies.forEach((e) => disposeEnemy(e));
     this.enemies = [];
+    this.dyingEnemies.forEach((e) => disposeEnemy(e));
+    this.dyingEnemies = [];
     this.projectiles.forEach((p) => {
       p.mesh.material?.dispose();
       p.mesh.dispose();
@@ -817,7 +847,7 @@ export class GameEngine {
   // fallback without triggering any missing-asset requests.
   private loadEnemyModelKinds(): Promise<Set<EnemyKind>> {
     if (!this.enemyModelKindsPromise) {
-      this.enemyModelKindsPromise = fetch('/models/enemies/manifest.json')
+      this.enemyModelKindsPromise = fetch(resolveEnemyManifestUrl())
         .then(async (response) => {
           if (!response.ok) return new Set<EnemyKind>();
           const manifest = await response.json() as { assets?: Array<{ kind?: unknown }> };
@@ -835,22 +865,48 @@ export class GameEngine {
   }
 
   private async attachEnemyModel(enemy: EnemyEntity): Promise<void> {
+    const epoch = this.levelLoadEpoch;
+    const isStale = () =>
+      this.disposed ||
+      this.levelLoadEpoch !== epoch ||
+      !isEnemyAlive(enemy) ||
+      !this.enemies.includes(enemy);
+
     try {
       const availableKinds = await this.loadEnemyModelKinds();
-      if (!availableKinds.has(enemy.kind) || !this.enemies.includes(enemy)) return;
+      if (!availableKinds.has(enemy.kind) || isStale()) return;
+
       const fallbackMeshes = enemy.root.getChildMeshes(false).filter((mesh) => mesh !== enemy.telegraphRing);
       const { EnemyGLBRig, enemyModelPath } = await import('./entities/EnemyGLBRig');
-      if (!this.enemies.includes(enemy)) return;
-      const rig = await EnemyGLBRig.load(this.scene, enemy.root, enemy.kind, enemyModelPath(enemy.kind));
-      if (!this.enemies.includes(enemy) || this.phase !== 'playing') {
+
+      if (!this.enemyAssetStatsGetter) {
+        this.enemyAssetStatsGetter = () => EnemyGLBRig.getAssetStats(this.scene);
+        this.invalidateEnemyLoadsFn = (activeEpoch: number) => {
+          EnemyGLBRig.invalidateStaleLoads(this.scene, activeEpoch);
+        };
+      }
+
+      if (isStale()) return;
+
+      const rig = await EnemyGLBRig.load(this.scene, enemy.root, enemy.kind, {
+        ...enemyModelPath(enemy.kind),
+        priority: enemy.isBossTier ? 100 : 50,
+        epoch,
+        isStale,
+      });
+
+      if (isStale() || this.phase !== 'playing') {
         rig.dispose();
         return;
       }
+
       enemy.glbRig = rig;
       fallbackMeshes.forEach((mesh) => mesh.setEnabled(false));
     } catch (error) {
-      // Keep the procedural enemy visible if its optional GLB is missing or invalid.
-      if (import.meta.env.DEV) console.warn(`Enemy GLB fallback for ${enemy.kind}:`, error);
+      // Keep the procedural enemy visible if its optional GLB is missing, cancelled, or invalid.
+      if (import.meta.env.DEV && !isStale()) {
+        console.warn(`Enemy GLB fallback for ${enemy.kind}:`, error);
+      }
     }
   }
 
@@ -1309,6 +1365,7 @@ export class GameEngine {
     let best: EnemyEntity | null = null;
     let bestDist = Infinity;
     for (const e of this.enemies) {
+      if (!isEnemyAlive(e)) continue;
       const d = Math.hypot(e.position.x - this.playerPos.x, e.position.z - this.playerPos.z);
       if (canTriggerContextualFinisher(e, d, 7.2 + e.radius) && d < bestDist) {
         bestDist = d;
@@ -1580,6 +1637,7 @@ export class GameEngine {
     const candidates: number[] = [];
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
+      if (!isEnemyAlive(e)) continue;
       const dist = Math.hypot(center.x - e.position.x, center.z - e.position.z);
       if (dist <= radius + e.radius) {
         candidates.push(e.id);
@@ -1590,7 +1648,7 @@ export class GameEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (!hitSet.has(e.id)) continue;
+      if (!hitSet.has(e.id) || !isEnemyAlive(e)) continue;
       this.applyDamageToEnemy(e, i, amount, knockback, poiseDamage, breaksShield);
       hitAny = true;
     }
@@ -1608,6 +1666,7 @@ export class GameEngine {
     poiseDamage = 20,
     breaksShield = false
   ) {
+    if (!isEnemyAlive(e)) return;
     const isStaggered = e.staggerTimer > 0;
     const isVulnerable = e.vulnerableTimer > 0;
 
@@ -1627,9 +1686,11 @@ export class GameEngine {
     const dmg = Math.max(1, Math.round(amount * guard.damageMult * vulnMult * (0.94 + Math.random() * 0.12)));
     e.hp -= dmg;
     e.hurtTimer = 0.15;
-    if (guard.blocked) e.glbRig?.play('block', false);
-    else if (isStaggered) e.glbRig?.play('stagger', false);
-    else e.glbRig?.play('hit', false);
+    if (e.hp > 0) {
+      if (guard.blocked) e.glbRig?.play('block', false);
+      else if (isStaggered) e.glbRig?.play('stagger', false);
+      else e.glbRig?.play('hit', false);
+    }
     e.hitFlashMat.baseColor = guard.blocked ? Color3.FromHexString('#38bdf8') : new Color3(1, 1, 1);
 
     if (guard.blocked) {
@@ -1692,23 +1753,58 @@ export class GameEngine {
     }
 
     if (e.hp <= 0) {
-      this.enemiesDefeated++;
-      if (e.isBossTier) this.bossesDefeated++;
-      this.vfx.explosion(
-        e.position.add(new Vector3(0, 1.3 * e.scale, 0)),
-        e.isBossTier ? '#fbbf24' : '#f97316',
-        e.scale * 4.0,
-        0.52
-      );
-      if (e.isBossTier) {
-        this.impactFlashTimer = 0.22;
-        this.speedLinesTimer = 0.9;
+      this.defeatEnemy(e, idx);
+    }
+  }
+
+  /**
+   * Transitions an enemy out of active AI/combat into its death animation phase.
+   * Score, kill count, orbs, and boss transitions execute exactly once.
+   */
+  private defeatEnemy(e: EnemyEntity, idx?: number): void {
+    const transition = transitionEnemyToDefeated(e);
+    if (!transition.transitioned) return;
+
+    const removeIdx = idx !== undefined && this.enemies[idx] === e ? idx : this.enemies.indexOf(e);
+    if (removeIdx !== -1) {
+      this.enemies.splice(removeIdx, 1);
+    }
+    if (this.lockedEnemyId === e.id) {
+      this.lockedEnemyId = null;
+    }
+
+    this.enemiesDefeated++;
+    if (e.isBossTier) this.bossesDefeated++;
+    this.vfx.explosion(
+      e.position.add(new Vector3(0, 1.3 * e.scale, 0)),
+      e.isBossTier ? '#fbbf24' : '#f97316',
+      e.scale * 4.0,
+      0.52
+    );
+    if (e.isBossTier) {
+      this.impactFlashTimer = 0.22;
+      this.speedLinesTimer = 0.9;
+    }
+    this.score += e.scoreValue;
+    this.spawnOrb(e.position, Math.random() < 0.35 ? 'heal' : Math.random() < 0.65 ? 'energy' : 'zord');
+
+    // Keep defeated enemy alive visually for its GLB death clip or procedural collapse fallback.
+    this.dyingEnemies.push(e);
+    this.checkWaveClear();
+  }
+
+  private updateDyingEnemies(dt: number): void {
+    for (let i = this.dyingEnemies.length - 1; i >= 0; i--) {
+      const e = this.dyingEnemies[i];
+      if (e.hurtTimer > 0) {
+        e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+        if (e.hurtTimer <= 0) e.hitFlashMat.baseColor = e.baseColor;
       }
-      this.score += e.scoreValue;
-      this.spawnOrb(e.position, Math.random() < 0.35 ? 'heal' : Math.random() < 0.65 ? 'energy' : 'zord');
-      disposeEnemy(e);
-      this.enemies.splice(idx, 1);
-      this.checkWaveClear();
+      const done = updateDyingEnemyState(e, dt);
+      if (done) {
+        this.dyingEnemies.splice(i, 1);
+        disposeEnemy(e);
+      }
     }
   }
 
@@ -1974,6 +2070,7 @@ export class GameEngine {
         time: this.time,
         dt,
       });
+      this.updateDyingEnemies(dt);
       this.updateCamera(dt);
       return;
     }
@@ -2076,6 +2173,7 @@ export class GameEngine {
 
     this.updatePlayer(dt);
     this.updateEnemies(dt);
+    this.updateDyingEnemies(dt);
     this.updateHazards(dt);
     this.updateProjectiles(dt);
     this.updateOrbs(dt);
@@ -2237,29 +2335,34 @@ export class GameEngine {
 
   private updateEnemies(dt: number) {
     // Identify living Legion Commanders for speed aura buff (within 12m)
-    const commanders = this.enemies.filter((c) => c.kind === 'commander' && c.staggerTimer <= 0);
+    const commanders = this.enemies.filter((c) => isEnemyAlive(c) && c.kind === 'commander' && c.staggerTimer <= 0);
 
     // Coordinate group attacks so enemies don't dogpile simultaneously
-    const tokenCandidates = this.enemies.map((e) => {
-      const dx = this.playerPos.x - e.position.x;
-      const dz = this.playerPos.z - e.position.z;
-      return {
-        id: e.id,
-        kind: e.kind,
-        dist: Math.hypot(dx, dz),
-        windupTimer: e.windupTimer,
-        staggerTimer: e.staggerTimer,
-        attackCooldown: e.attackCooldown,
-      };
-    });
+    const tokenCandidates = this.enemies
+      .filter((e) => isEnemyAlive(e))
+      .map((e) => {
+        const dx = this.playerPos.x - e.position.x;
+        const dz = this.playerPos.z - e.position.z;
+        return {
+          id: e.id,
+          kind: e.kind,
+          dist: Math.hypot(dx, dz),
+          windupTimer: e.windupTimer,
+          staggerTimer: e.staggerTimer,
+          attackCooldown: e.attackCooldown,
+        };
+      });
     const attackTokens = assignAttackTokens(tokenCandidates, this.difficultyTuning.maxConcurrentMelee);
-    const tacticalNeighbors = this.enemies.map((neighbor) => ({
-      id: neighbor.id,
-      kind: neighbor.kind,
-      position: { x: neighbor.position.x, z: neighbor.position.z },
-    }));
+    const tacticalNeighbors = this.enemies
+      .filter((neighbor) => isEnemyAlive(neighbor))
+      .map((neighbor) => ({
+        id: neighbor.id,
+        kind: neighbor.kind,
+        position: { x: neighbor.position.x, z: neighbor.position.z },
+      }));
 
     for (const e of this.enemies) {
+      if (!isEnemyAlive(e)) continue;
       // Decay hit flash and the short-lived ranged-fire animation window.
       e.shotTimer = Math.max(0, e.shotTimer - dt);
       if (e.hurtTimer > 0) {
@@ -2282,6 +2385,7 @@ export class GameEngine {
       // Stagger break state!
       if (e.staggerTimer > 0) {
         e.glbRig?.play('stagger', false);
+        e.glbRig?.update(dt);
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
         e.position.addInPlace(e.velocity.scale(dt));
         e.velocity.scaleInPlace(Math.max(0, 1 - dt * 8));
@@ -2553,15 +2657,36 @@ export class GameEngine {
 
       // Select the final pose after wind-up resolution so a ranged fire event
       // can replace the attack anticipation pose in this same update tick.
+      const camDist = Math.hypot(
+        this.camera.position.x - e.position.x,
+        this.camera.position.z - e.position.z
+      );
+      e.lodTier = computeEnemyLodTier(camDist, e.lodTier, e.isBossTier, false);
+
       if (e.glbRig) {
         if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
         else if (e.shotTimer > 0) e.glbRig.play('shoot', false, 1.08);
         else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
           e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
         } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
-          e.glbRig.play('run', true, e.enraged ? 1.18 : 1);
+          const locoState = dist < e.preferredDist + 4.5 && !e.enraged ? 'walk' : 'run';
+          e.glbRig.setLocomotionFallback(locoState);
+          e.glbRig.play(locoState, true, e.enraged ? 1.18 : 1);
         } else {
+          e.glbRig.setLocomotionFallback('idle');
           e.glbRig.play('idle');
+        }
+
+        const animInterval = getEnemyAnimUpdateInterval(e.lodTier);
+        if (animInterval <= 0) {
+          e.glbRig.update(dt);
+          e.animAccum = 0;
+        } else {
+          e.animAccum += dt;
+          if (e.animAccum >= animInterval) {
+            e.glbRig.update(e.animAccum);
+            e.animAccum = 0;
+          }
         }
       }
 
@@ -2592,6 +2717,7 @@ export class GameEngine {
       if (p.fromPlayer) {
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
+          if (!isEnemyAlive(e)) continue;
           if (Vector3.Distance(new Vector3(p.position.x, 0, p.position.z), new Vector3(e.position.x, 0, e.position.z)) < e.radius + 1.2) {
             this.applyDamageToEnemy(e, j, p.damage, false);
             this.env?.damage(p.position, 1.8, p.damage, 'projectile');

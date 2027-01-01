@@ -10,13 +10,37 @@ import type { EnemyKind } from '../types';
 import { applyRigCelOutline } from '../vfx/AnimeStyle';
 import { ENEMY_ARCHETYPES, type BossPattern } from './enemyArchetypes';
 import type { EnemyGLBRig } from './EnemyGLBRig';
+import {
+  DEFAULT_GLB_DEATH_TIMEOUT_SEC,
+  DEFAULT_PROCEDURAL_DEATH_SEC,
+  isEnemyAlive,
+  isEnemyDisposed,
+  transitionEnemyToDefeated,
+  updateDyingEnemyState,
+  type EnemyLifecycleState,
+} from './enemyLifecycle';
+import type { EnemyLodTier } from './EnemyLod';
 
-export type { EnemyKind, BossPattern };
+export type { EnemyKind, BossPattern, EnemyLifecycleState, EnemyLodTier };
+export {
+  DEFAULT_GLB_DEATH_TIMEOUT_SEC,
+  DEFAULT_PROCEDURAL_DEATH_SEC,
+  isEnemyAlive,
+  isEnemyDisposed,
+  transitionEnemyToDefeated,
+  updateDyingEnemyState,
+};
 
 export interface EnemyEntity {
   id: number;
   kind: EnemyKind;
   name: string;
+  lifecycleState: EnemyLifecycleState;
+  deathTimer: number;
+  deathDuration: number;
+  deathAnimationFinished: boolean;
+  lodTier: EnemyLodTier;
+  animAccum: number;
   root: TransformNode;
   glbRig?: EnemyGLBRig;
   body: Mesh;
@@ -358,6 +382,12 @@ export function createEnemy(
     id,
     kind,
     name: opts?.name ?? spec.displayName,
+    lifecycleState: 'alive',
+    deathTimer: 0,
+    deathDuration: 0,
+    deathAnimationFinished: false,
+    lodTier: 'high',
+    animAccum: 0,
     root,
     body,
     armL,
@@ -405,8 +435,10 @@ export function createEnemy(
   };
 }
 
-/** Disposes an enemy's unique materials (armor, glow, shield, telegraph) before disposing its mesh hierarchy. */
+/** Disposes an enemy's unique materials (armor, glow, shield, telegraph) before disposing its mesh hierarchy. Strictly idempotent. */
 export function disposeEnemy(enemy: EnemyEntity): void {
+  if (enemy.lifecycleState === 'disposed') return;
+  enemy.lifecycleState = 'disposed';
   enemy.glbRig?.dispose();
   enemy.glbRig = undefined;
   const uniqueMats = new Set<NonNullable<Mesh['material']>>();
