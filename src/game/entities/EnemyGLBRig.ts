@@ -53,7 +53,7 @@ export const DEFAULT_TRANSITION_DURATIONS: Record<EnemyAnimationState, number> =
 
 const ANIMATION_ALIASES: Record<EnemyAnimationState, string[]> = {
   idle: ['idle', 'breathing', 'combat_idle'],
-  walk: ['walk', 'walking', 'move'],
+  walk: ['patrol', 'walk', 'walking', 'move'],
   run: ['run', 'running', 'sprint'],
   attack: ['attack', 'light_attack', 'melee'],
   shoot: ['shoot', 'ranged_attack', 'fire', 'cast'],
@@ -522,6 +522,20 @@ export class EnemyGLBRig {
   /** Exposes the active imported clip for browser QA and animation diagnostics. */
   getActiveState(): EnemyAnimationState | null {
     return this.activeState;
+  }
+
+  /** Exposes the selected Babylon animation group for clip-level QA. */
+  getActiveClipName(): string | null {
+    return this.activeGroup?.name ?? null;
+  }
+
+  /** Returns unique imported skeleton bone names for weapon attachment diagnostics. */
+  getSkeletonBoneNames(): string[] {
+    const names = new Set<string>();
+    for (const mesh of this.importedMeshes) {
+      for (const bone of mesh.skeleton?.bones ?? []) names.add(bone.name);
+    }
+    return [...names];
   }
 
   /** Detailed diagnostic snapshot for QA assertions and debugging overlays. */

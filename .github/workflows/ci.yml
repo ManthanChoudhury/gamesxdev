@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/advanced-enemy-campaign-systems, feature/red-ranger-sword-combat]
+    branches: [main, feature/advanced-enemy-campaign-systems, feature/red-ranger-sword-combat, feature/trooper-humanoid-redesign]
   pull_request:
     branches: [main, feature/anime-enemy-combat-polish]
 

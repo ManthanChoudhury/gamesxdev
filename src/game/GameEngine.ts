@@ -2667,7 +2667,11 @@ export class GameEngine {
         if (e.phaseTransitionTimer > 0) e.glbRig.play('idle');
         else if (e.shotTimer > 0) e.glbRig.play('shoot', false, 1.08);
         else if (e.windupTimer > 0 || e.attackMotionTimer > 0) {
-          e.glbRig.play(e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack', false, e.phase >= 3 ? 1.15 : 1);
+          const attackState = e.kind === 'brute' || e.isBossTier ? 'heavyAttack' : 'attack';
+          // Keep the authored Trooper anticipation/strike/recovery cycle aligned
+          // with its existing 0.38s attack-motion and damage timing.
+          const attackSpeed = e.kind === 'trooper' ? 2.6 : e.phase >= 3 ? 1.15 : 1;
+          e.glbRig.play(attackState, false, attackSpeed);
         } else if (dist > e.preferredDist + 1.0 || dist < Math.max(1.8, e.preferredDist - 1.0)) {
           const locoState = dist < e.preferredDist + 4.5 && !e.enraged ? 'walk' : 'run';
           e.glbRig.setLocomotionFallback(locoState);

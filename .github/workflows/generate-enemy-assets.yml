@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/anime-enemy-combat-polish
+      - feature/trooper-humanoid-redesign
     paths:
       - 'assets/blender/**'
       - '.github/workflows/generate-enemy-assets.yml'
@@ -20,10 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout feature branch
+      - name: Checkout triggering branch
         uses: actions/checkout@v4
         with:
-          ref: feature/anime-enemy-combat-polish
           fetch-depth: 0
 
       - name: Install Blender and exporter dependency
@@ -49,7 +49,7 @@ jobs:
           manifest = json.loads((root / 'manifest.json').read_text())
           assets = manifest.get('assets', [])
           expected = {
-              'idle', 'walk', 'run', 'attack', 'heavy_attack',
+              'idle', 'walk', 'patrol', 'run', 'attack', 'heavy_attack',
               'hit_reaction', 'stagger', 'block', 'dodge', 'death', 'shoot',
           }
           assert len(assets) == 12, f'Expected 12 enemy assets, found {len(assets)}'
@@ -83,6 +83,15 @@ jobs:
               assert expected.issubset({name.lower() for name in asset.get('animations', [])}), (
                   f'{path} manifest animation metadata is incomplete'
               )
+              if asset.get('kind') == 'trooper':
+                  node_names = {node.get('name', '') for node in gltf.get('nodes', [])}
+                  weapon_nodes = [
+                      name for name in node_names if 'weapon_' in name.lower()
+                  ]
+                  assert 'hand.R' in node_names, 'Trooper GLB is missing its right-hand socket bone'
+                  assert len(weapon_nodes) >= 8, (
+                      f'Trooper GLB should contain a multi-part hand weapon, found {len(weapon_nodes)} nodes'
+                  )
 
           print(f'Validated {len(assets)} GLB files and {len(expected)} embedded animations per model')
           PY
@@ -97,4 +106,4 @@ jobs:
             exit 0
           fi
           git commit -m 'assets: generate rigged enemy GLB models'
-          git push origin HEAD:feature/anime-enemy-combat-polish
+          git push origin "HEAD:${GITHUB_REF_NAME}"

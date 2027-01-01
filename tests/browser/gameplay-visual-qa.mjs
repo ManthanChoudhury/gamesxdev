@@ -35,7 +35,7 @@ page.on('response', (response) => {
 const qa = {
   viewport: { width: 1440, height: 900 },
   level: 6,
-  expectedEnemyKinds: ['brute', 'blaster', 'flyer'],
+  expectedEnemyKinds: ['trooper', 'brute', 'blaster', 'flyer'],
   modelLoads: {},
   playerClips: [],
   rangedFire: null,
@@ -78,6 +78,17 @@ try {
         placeholderCount: placeholders.length,
         hiddenPlaceholderCount: placeholders.filter((mesh) => !mesh.isEnabled()).length,
         animations: enemy.glbRig.animationGroups.map((group) => group.name),
+        skeletonBoneNames: enemy.glbRig.getSkeletonBoneNames(),
+        weaponMeshNames: enemy.glbRig.importedMeshes
+          .filter((mesh) => /weapon_/i.test(mesh.name))
+          .map((mesh) => mesh.name),
+        weaponSkinning: enemy.glbRig.importedMeshes
+          .filter((mesh) => /weapon_/i.test(mesh.name))
+          .map((mesh) => ({
+            name: mesh.name,
+            hasSkeleton: Boolean(mesh.skeleton),
+            handBoneIndex: mesh.skeleton?.bones.findIndex((bone) => bone.name === 'hand.R') ?? -1,
+          })),
       }];
     }));
   }, qa.expectedEnemyKinds);
@@ -92,11 +103,81 @@ try {
     assert.equal(modelResponses.get(kind), 200, `${kind}.glb did not return HTTP 200`);
   }
 
+  const trooper = qa.modelLoads.trooper;
+  for (const clip of ['idle', 'patrol', 'attack', 'hit_reaction', 'death']) {
+    assert.ok(
+      trooper.animations.some((name) => name.toLowerCase().includes(clip)),
+      `trooper: missing ${clip} animation clip`
+    );
+  }
+  assert.ok(trooper.skeletonBoneNames.includes('hand.R'), 'trooper: right-hand bone is missing');
+  assert.ok(trooper.weaponMeshNames.length >= 8, 'trooper: multi-part weapon is not present');
+  assert.ok(
+    trooper.weaponSkinning.length === trooper.weaponMeshNames.length &&
+      trooper.weaponSkinning.every((part) => part.hasSkeleton && part.handBoneIndex >= 0),
+    'trooper: weapon meshes are not skinned to the hand.R skeleton'
+  );
+
+  // Use two independent Trooper instances: one is used to exercise terminal death
+  // animation selection, while the other is exercised through the live AI melee path.
+  qa.trooperAnimationTransitions = await page.evaluate(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const troopers = game.enemies.filter((entry) => entry.kind === 'trooper' && entry.glbRig);
+    if (troopers.length < 2) throw new Error(`Expected 2 Troopers for clip QA, found ${troopers.length}`);
+    const probe = troopers[1];
+    const transitions = {};
+    for (const state of ['idle', 'walk', 'hit', 'death']) {
+      probe.glbRig.play(state, state === 'walk');
+      transitions[state] = probe.glbRig.getActiveClipName();
+    }
+    probe.root.setEnabled(false);
+    return transitions;
+  });
+  assert.ok(qa.trooperAnimationTransitions.idle?.toLowerCase().includes('idle'),
+    'Trooper did not select its authored idle clip');
+  assert.ok(qa.trooperAnimationTransitions.walk?.toLowerCase().includes('patrol'),
+    'Trooper walk state did not select its dedicated patrol clip');
+  assert.ok(qa.trooperAnimationTransitions.hit?.toLowerCase().includes('hit_reaction'),
+    'Trooper hit state did not select its hit-reaction clip');
+  assert.ok(qa.trooperAnimationTransitions.death?.toLowerCase().includes('death'),
+    'Trooper death state did not select its death clip');
+
+  qa.trooperAiMelee = await page.evaluate(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const enemy = game.enemies.find((entry) => entry.kind === 'trooper' && entry.glbRig && entry.root.isEnabled());
+    if (!enemy) throw new Error('No enabled Trooper enemy found for AI melee test');
+    game.playerPos.set(0, 0, 0);
+    enemy.position.set(0, 0, 2.2);
+    enemy.root.position.set(0, 0, 2.2);
+    enemy.velocity.set(0, 0, 0);
+    enemy.yaw = Math.PI;
+    enemy.root.rotation.y = enemy.yaw;
+    enemy.staggerTimer = 0;
+    enemy.hurtTimer = 0;
+    enemy.poise = enemy.maxPoise;
+    enemy.attackMotionTimer = 0;
+    enemy.windupTimer = 0.02;
+    enemy.attackCooldown = 0;
+    game.updateEnemies(0.03);
+    const state = enemy.glbRig.getActiveState();
+    const clip = enemy.glbRig.getActiveClipName();
+    enemy.glbRig.play('idle');
+    enemy.position.set(-4.5, enemy.hoverHeight, 7.5);
+    enemy.root.position.set(-4.5, enemy.hoverHeight, 7.5);
+    enemy.windupTimer = 0;
+    enemy.attackMotionTimer = 0;
+    enemy.attackCooldown = 8;
+    return { state, clip };
+  });
+  assert.equal(qa.trooperAiMelee.state, 'attack', 'Trooper AI did not select its melee animation');
+  assert.ok(qa.trooperAiMelee.clip?.toLowerCase().includes('attack'),
+    'Trooper AI did not start its authored melee animation group');
+
   // Stage a camera-facing formation so the screenshots judge silhouettes rather than
   // distant perimeter spawns. The models and animation groups remain the actual loaded GLBs.
   qa.visualFormation = await page.evaluate((kinds) => {
     const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
-    const xPositions = [-3.2, 0, 3.2];
+    const xPositions = [-4.5, -1.5, 1.5, 4.5];
     const zPosition = 7.5;
     const chosen = kinds.map((kind) => game.enemies.find((entry) => entry.kind === kind && entry.glbRig));
     for (const enemy of game.enemies) {

@@ -4,6 +4,7 @@
   "animationStates": [
     "idle",
     "walk",
+    "patrol",
     "run",
     "attack",
     "heavy_attack",
@@ -21,6 +22,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -38,6 +40,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -55,6 +58,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -72,6 +76,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -89,6 +94,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -106,6 +112,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -123,6 +130,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -140,6 +148,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -157,6 +166,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -174,6 +184,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -191,6 +202,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",
@@ -208,6 +220,7 @@
       "animations": [
         "idle",
         "walk",
+        "patrol",
         "run",
         "attack",
         "heavy_attack",

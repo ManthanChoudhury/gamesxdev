@@ -37,8 +37,9 @@ ENEMY_PALETTES = {
 ANIMATION_FRAMES = {
     "idle": [1, 8, 16, 24, 30],
     "walk": [1, 8, 16, 24, 30],
+    "patrol": [1, 6, 12, 18, 24, 30],
     "run": [1, 6, 12, 18, 24, 30],
-    "attack": [1, 7, 12, 17, 24, 30],
+    "attack": [1, 6, 10, 13, 18, 24, 30],
     "heavy_attack": [1, 8, 14, 20, 26, 30],
     "shoot": [1, 5, 10, 15, 20, 25, 30],
     "hit_reaction": [1, 5, 12, 20, 30],
@@ -97,6 +98,8 @@ def make_rig(name: str, flying: bool = False):
         "forearm.L": ((-0.88, 0, 1.25), (-1.0, 0, 0.88), "upper_arm.L"),
         "upper_arm.R": ((0.48, 0, 1.65), (0.88, 0, 1.25), "spine"),
         "forearm.R": ((0.88, 0, 1.25), (1.0, 0, 0.88), "upper_arm.R"),
+        "hand.L": ((-1.0, 0, 0.88), (-1.0, -0.24, 0.78), "forearm.L"),
+        "hand.R": ((1.0, 0, 0.88), (1.0, -0.24, 0.78), "forearm.R"),
     }
     if flying:
         bones = {
@@ -234,9 +237,52 @@ def build_body(armature, kind, armor, accent, undersuit):
         part("head", "cone", "Horn_R", (0.42, 0, 2.78), (0.28, 0.32, horn_height), accent, (0, 0.35, 0.28))
 
     if kind == "trooper":
-        part("forearm.R", "rounded_box", "Ion_Baton", (1.0, -0.55, 1.12), (0.18, 0.14, 1.12), accent, (0.28, 0, 0))
+        # Distinctive Vanguard Trooper silhouette: split crest, angular cheek shells,
+        # asymmetric pauldrons and a layered chest mark make the grunt identifiable at range.
+        part("head", "cone", "Helmet_Crest", (0, 0.02, 2.73), (0.24, 0.28, 0.58), accent)
+        part("head", "rounded_box", "Helmet_Brow_Ridge", (0, -0.46, 2.55), (0.82, 0.14, 0.13), accent)
+        part("head", "rounded_box", "Helmet_Cheek_L", (-0.32, -0.37, 2.22), (0.24, 0.16, 0.31), armor)
+        part("head", "rounded_box", "Helmet_Cheek_R", (0.32, -0.37, 2.22), (0.24, 0.16, 0.31), armor)
+        part("head", "rounded_box", "Helmet_Jaw_Vent", (0, -0.45, 2.14), (0.31, 0.09, 0.12), accent)
+        part("head", "rounded_box", "Helmet_Temple_L", (-0.43, -0.03, 2.34), (0.13, 0.35, 0.27), accent)
+        part("head", "rounded_box", "Helmet_Temple_R", (0.43, -0.03, 2.34), (0.13, 0.35, 0.27), armor)
+
+        part("spine", "rounded_box", "Vanguard_Chest_Plate", (0, -0.47, 1.65), (0.72, 0.13, 0.48), armor)
+        part("spine", "rounded_box", "Vanguard_Chest_Insignia", (0, -0.56, 1.66), (0.20, 0.06, 0.32), accent)
+        part("spine", "rounded_box", "Abdominal_Segmented_Left", (-0.20, -0.40, 1.02), (0.31, 0.10, 0.19), accent)
+        part("spine", "rounded_box", "Abdominal_Segmented_Right", (0.20, -0.40, 1.02), (0.31, 0.10, 0.19), armor)
+
+        # The left shoulder carries a larger command pauldron; the right stays mobile.
+        part("upper_arm.L", "capsule", "Vanguard_Left_Pauldron", (-0.78, -0.15, 1.82), (0.86, 0.78, 0.68), armor)
+        part("upper_arm.L", "rounded_box", "Pauldron_Red_Inlay", (-0.82, -0.48, 1.85), (0.57, 0.12, 0.16), accent)
+        part("upper_arm.L", "cone", "Pauldron_Outer_Fin", (-1.12, 0.0, 1.91), (0.24, 0.30, 0.48), accent, (0, 0, -0.34))
+        part("upper_arm.R", "rounded_box", "Right_Shoulder_Ridge", (0.76, -0.36, 1.82), (0.56, 0.13, 0.18), accent)
+        part("thigh.L", "rounded_box", "Left_Thigh_Crest", (-0.30, -0.34, 0.70), (0.30, 0.11, 0.34), accent)
+        part("shin.R", "rounded_box", "Right_Greave_Ridge", (0.30, -0.38, 0.25), (0.13, 0.08, 0.38), accent)
         part("root", "rounded_box", "Back_Fin_L", (-0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, -0.18, -0.24))
         part("root", "rounded_box", "Back_Fin_R", (0.52, 0.36, 1.78), (0.2, 0.18, 0.78), accent, (0, 0.18, 0.24))
+
+        # Articulated glove pieces are weighted to the hand bones, not the forearms.
+        for side, sign in (("L", -1), ("R", 1)):
+            hand_bone = f"hand.{side}"
+            part(hand_bone, "capsule", f"Glove_Palm_{side}", (sign * 1.02, -0.17, 0.79), (0.34, 0.24, 0.25), undersuit)
+            part(hand_bone, "rounded_box", f"Glove_Knuckle_{side}", (sign * 1.02, -0.34, 0.86), (0.32, 0.10, 0.13), armor)
+            part(hand_bone, "capsule", f"Glove_Thumb_{side}", (sign * 0.84, -0.28, 0.79), (0.16, 0.20, 0.18), armor)
+            for finger_index, finger_x in enumerate((0.91, 1.00, 1.09), start=1):
+                part(hand_bone, "capsule", f"Glove_Finger_{side}_{finger_index}", (sign * finger_x, -0.32, 0.70), (0.075, 0.17, 0.15), undersuit)
+
+        # Compact hooked energy cleaver. Every weapon component is skinned to hand.R,
+        # so the complete assembly follows the wrist through attack, hit and death poses.
+        part("hand.R", "cylinder", "Weapon_Handle", (1.02, -0.38, 0.96), (0.12, 0.12, 0.54), undersuit)
+        part("hand.R", "cylinder", "Weapon_Grip_Band_Lower", (1.02, -0.38, 0.76), (0.17, 0.17, 0.06), accent)
+        part("hand.R", "cylinder", "Weapon_Grip_Band_Upper", (1.02, -0.38, 1.15), (0.17, 0.17, 0.06), armor)
+        part("hand.R", "sphere", "Weapon_Pommel", (1.02, -0.38, 0.66), (0.20, 0.20, 0.16), accent)
+        part("hand.R", "rounded_box", "Weapon_Guard", (1.02, -0.41, 1.25), (0.58, 0.14, 0.13), armor)
+        part("hand.R", "capsule", "Weapon_Emitter", (1.02, -0.43, 1.34), (0.22, 0.13, 0.18), accent)
+        part("hand.R", "rounded_box", "Weapon_Cleaver_Core", (1.02, -0.42, 1.66), (0.23, 0.14, 0.63), armor)
+        part("hand.R", "rounded_box", "Weapon_Energy_Edge", (0.91, -0.50, 1.66), (0.055, 0.055, 0.57), accent)
+        part("hand.R", "rounded_box", "Weapon_Hooked_Tip", (1.22, -0.43, 1.91), (0.43, 0.13, 0.16), accent, (0, 0, -0.34))
+        part("hand.R", "cone", "Weapon_Tip", (0.98, -0.42, 1.99), (0.17, 0.16, 0.23), accent)
     elif kind == "blaster":
         part("forearm.R", "capsule", "Plasma_Cannon_Body", (0.98, -0.55, 1.2), (0.34, 1.15, 0.34), armor, (math.pi / 2, 0, 0))
         part("forearm.R", "cylinder", "Plasma_Cannon_Muzzle", (0.98, -1.10, 1.2), (0.38, 0.28, 0.38), accent, (math.pi / 2, 0, 0))
@@ -271,10 +317,83 @@ def animate_rig(armature, kind):
     bone_names = [bone.name for bone in armature.data.bones]
     def rotations_for(action_name, frame):
         wave = math.sin((frame / 30.0) * math.tau)
+        if kind == "trooper":
+            scan = math.sin((frame / 30.0) * math.tau * 0.5)
+            if action_name == "idle":
+                return {
+                    "spine": (wave * 0.025, 0, 0),
+                    "head": (0, scan * 0.075, 0),
+                    "upper_arm.R": (-0.22, 0, 0.08),
+                    "forearm.R": (-0.10, 0, 0),
+                }
+            if action_name == "patrol":
+                return {
+                    "thigh.L": (wave * 0.34, 0, 0),
+                    "thigh.R": (-wave * 0.34, 0, 0),
+                    "shin.L": (max(0, -wave) * 0.24, 0, 0),
+                    "shin.R": (max(0, wave) * 0.24, 0, 0),
+                    "upper_arm.L": (-wave * 0.22, 0, 0),
+                    "upper_arm.R": (wave * 0.12 - 0.20, 0, 0.06),
+                    "forearm.R": (-0.12, 0, 0),
+                    "spine": (0, 0, wave * 0.035),
+                    "head": (0, scan * 0.045, 0),
+                }
+            if action_name == "attack":
+                if frame <= 6:
+                    t = frame / 6.0
+                    return {
+                        "upper_arm.R": (-0.35 - 0.90 * t, 0, -0.08),
+                        "forearm.R": (-0.12 - 0.55 * t, 0, 0),
+                        "upper_arm.L": (0.10 * t, 0, 0),
+                        "spine": (0, 0, -0.12 * t),
+                    }
+                if frame <= 13:
+                    t = (frame - 6) / 7.0
+                    return {
+                        "upper_arm.R": (-1.25 + 2.15 * t, 0, -0.08 + 0.24 * t),
+                        "forearm.R": (-0.67 + 1.05 * t, 0, 0.05),
+                        "upper_arm.L": (0.10 - 0.34 * t, 0, 0),
+                        "spine": (0, 0, -0.12 + 0.38 * t),
+                    }
+                if frame <= 18:
+                    t = (frame - 13) / 5.0
+                    return {
+                        "upper_arm.R": (0.90 - 0.48 * t, 0, 0.16),
+                        "forearm.R": (0.38 - 0.18 * t, 0, 0.05),
+                        "spine": (0.06, 0, 0.26 - 0.20 * t),
+                    }
+                t = (frame - 18) / 12.0
+                return {
+                    "upper_arm.R": (0.42 * (1 - t) - 0.20 * t, 0, 0.16 * (1 - t)),
+                    "forearm.R": (0.20 * (1 - t) - 0.10 * t, 0, 0),
+                    "spine": (0.06 * (1 - t), 0, 0.06 * (1 - t)),
+                }
+            if action_name == "hit_reaction":
+                strength = math.sin((frame / 30.0) * math.pi)
+                return {
+                    "spine": (strength * 0.48, 0, -strength * 0.32),
+                    "head": (strength * 0.22, 0, strength * 0.10),
+                    "upper_arm.R": (-0.22 + strength * 0.58, 0, -strength * 0.12),
+                    "forearm.R": (-0.10 + strength * 0.30, 0, 0),
+                    "upper_arm.L": (-strength * 0.28, 0, 0),
+                }
+            if action_name == "death":
+                t = min(1.0, max(0.0, (frame - 1) / 29.0))
+                return {
+                    "root": (t * 0.72, t * 0.18, -t * 0.42),
+                    "spine": (t * 0.38, 0, t * 0.16),
+                    "head": (t * 0.18, 0, -t * 0.12),
+                    "upper_arm.R": (t * 1.05, 0, -t * 0.35),
+                    "forearm.R": (t * 0.35, 0, 0),
+                    "upper_arm.L": (-t * 0.72, 0, t * 0.24),
+                    "thigh.L": (t * 0.50, 0, 0),
+                    "thigh.R": (-t * 0.32, 0, 0),
+                }
         if action_name == "idle":
             return {"spine": (wave * 0.025, 0, 0), "head": (0, wave * 0.025, 0)}
-        if action_name == "walk":
+        if action_name in ("walk", "patrol"):
             return {"thigh.L": (wave * 0.42, 0, 0), "thigh.R": (-wave * 0.42, 0, 0),
+                    "shin.L": (max(0, -wave) * 0.18, 0, 0), "shin.R": (max(0, wave) * 0.18, 0, 0),
                     "upper_arm.L": (-wave * 0.3, 0, 0), "upper_arm.R": (wave * 0.3, 0, 0)}
         if action_name == "run":
             return {"thigh.L": (wave * 0.72, 0, 0), "thigh.R": (-wave * 0.72, 0, 0),
