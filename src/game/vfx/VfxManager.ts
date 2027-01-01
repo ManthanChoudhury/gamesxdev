@@ -120,13 +120,13 @@ export class VfxManager {
     this.shockwave(new Vector3(pos.x, 0.1, pos.z), color, maxScale * 0.95, duration * 1.15, 0.28);
   }
 
-  public slashArc(pos: Vector3, yaw: number, color: string, radius = 3.4, duration = 0.24) {
+  public slashArc(pos: Vector3, yaw: number, color: string, radius = 3.4, duration = 0.24, heightOffset = 1.45) {
     const arc = MeshBuilder.CreateTorus(
       'vfx_slash',
       { diameter: radius * 2, thickness: 0.34, tessellation: 22, arc: 0.54 } as never,
       this.scene
     );
-    arc.position = new Vector3(pos.x, pos.y + 1.45, pos.z);
+    arc.position = new Vector3(pos.x, pos.y + heightOffset, pos.z);
     arc.rotation.y = yaw - Math.PI * 0.78;
     arc.rotation.z = (Math.random() - 0.5) * 0.42;
     const mat = this.createFadingMat(color, 0.96, 3.0);

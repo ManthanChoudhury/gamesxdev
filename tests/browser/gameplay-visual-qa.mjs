@@ -132,6 +132,14 @@ try {
     const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
     return game?.rangerRig?.getCurrentClip?.().startsWith('LightAttack');
   }, { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    return game?.rangerRig?.getSwordVisualState?.().trailEnabled === true;
+  }, { timeout: 5000 });
+  qa.swordVisual = await page.evaluate(() => window.__RISE_OF_THE_ZORDS_QA__.getGame().rangerRig.getSwordVisualState());
+  assert.ok(qa.swordVisual.socketReady, 'Red Ranger weapon socket did not load');
+  assert.ok(qa.swordVisual.bladeMeshCount > 0, 'Red Ranger imported sword mesh is not enabled');
+  assert.ok(qa.swordVisual.trailEnabled, 'Sword swing ribbon did not activate during the attack');
   qa.playerClips.push(await page.evaluate(() => window.__RISE_OF_THE_ZORDS_QA__.getGame().rangerRig.getCurrentClip()));
   await page.screenshot({ path: path.join(screenshotsDir, '03-red-ranger-light-combo.png'), fullPage: true });
 

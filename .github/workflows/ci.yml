@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/advanced-enemy-campaign-systems]
+    branches: [main, feature/advanced-enemy-campaign-systems, feature/red-ranger-sword-combat]
   pull_request:
-    branches: [main]
+    branches: [main, feature/anime-enemy-combat-polish]
 
 jobs:
   validate:
