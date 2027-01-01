@@ -184,6 +184,56 @@ try {
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(screenshotsDir, '05-blaster-shooting.png'), fullPage: true });
 
+  // Verify terminal enemy death animation lifecycle & idempotent scoring/disposal
+  qa.deathLifecycle = await page.evaluate(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__.getGame();
+    const target = game.enemies.find((entry) => entry.kind === 'blaster' && entry.glbRig);
+    if (!target) throw new Error('No loaded Blaster enemy found for death test');
+    const scoreBefore = game.score;
+    const defeatedBefore = game.enemiesDefeated;
+    const targetId = target.id;
+    const expectedBonus = target.scoreValue;
+
+    game.applyDamageToEnemy(target, game.enemies.indexOf(target), target.hp + 999, true);
+    const inActiveAfter = game.enemies.some((entry) => entry.id === targetId);
+    const dyingEntry = game.dyingEnemies.find((entry) => entry.id === targetId);
+    const deathState = dyingEntry?.glbRig?.getActiveState?.() ?? null;
+    const deathLocked = dyingEntry?.glbRig?.isDeathLocked?.() ?? false;
+    const scoreAfterFirst = game.score;
+    const defeatedAfterFirst = game.enemiesDefeated;
+
+    // Duplicate defeat & extra damage calls must be safe no-ops
+    game.applyDamageToEnemy(target, 0, 500, true);
+    game.defeatEnemy(target);
+
+    return {
+      inActiveAfter,
+      enteredDyingPool: Boolean(dyingEntry),
+      deathState,
+      deathLocked,
+      cannotInterruptWithIdle: dyingEntry?.glbRig ? !dyingEntry.glbRig.play('idle') : false,
+      scoreDeltaFirst: scoreAfterFirst - scoreBefore,
+      scoreUnchangedOnRepeat: game.score === scoreAfterFirst,
+      defeatedIncrementedOnce: defeatedAfterFirst - defeatedBefore === 1 && game.enemiesDefeated === defeatedAfterFirst,
+      expectedBonus,
+    };
+  });
+  assert.equal(qa.deathLifecycle.inActiveAfter, false, 'Dead enemy remained in active AI array');
+  assert.equal(qa.deathLifecycle.enteredDyingPool, true, 'Dead enemy did not enter dyingEnemies pool');
+  assert.equal(qa.deathLifecycle.deathState, 'death', 'GLB death clip did not start');
+  assert.equal(qa.deathLifecycle.deathLocked, true, 'Death lock was not engaged');
+  assert.equal(qa.deathLifecycle.cannotInterruptWithIdle, true, 'Idle interrupted death animation');
+  assert.equal(qa.deathLifecycle.scoreUnchangedOnRepeat, true, 'Duplicate damage/defeat modified score');
+  assert.equal(qa.deathLifecycle.defeatedIncrementedOnce, true, 'Kill counter incremented more than once');
+
+  // Advance until death clip completes and verify cleanup
+  await page.waitForFunction(() => {
+    const game = window.__RISE_OF_THE_ZORDS_QA__?.getGame?.();
+    return Boolean(game && game.dyingEnemies.length === 0);
+  }, { timeout: 6000 });
+  qa.deathLifecycle.disposedAfterCompletion = true;
+
+  qa.perfSnapshot = await page.evaluate(() => window.__ZORDS_PERF__?.snapshot?.() ?? null);
   qa.modelResponses = Object.fromEntries(modelResponses);
   qa.pageErrors = pageErrors;
   await fs.writeFile(path.join(root, 'artifacts', 'gameplay-visual-qa.json'), JSON.stringify(qa, null, 2) + '\n');
