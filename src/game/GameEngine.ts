@@ -1513,7 +1513,7 @@ export class GameEngine {
         this.addFloatingText(this.playerPos.add(new Vector3(0, 3.0, 0)), 'SWORD FINISHER!', '#fde047', true);
       } else if (s.moveKind === 'special') {
         [-0.36, 0, 0.36].forEach((offset) => {
-          const yaw = this.playerYaw + offset;
+          const yaw = s.yaw + offset;
           const dir = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
           const origin = hasSocket
             ? this._tmpWeaponPos.clone()
