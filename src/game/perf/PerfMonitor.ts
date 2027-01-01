@@ -8,6 +8,7 @@ export interface FrameStats {
   p1LowFps: number;
   avgFrameMs: number;
   maxFrameMs: number;
+  p95FrameMs: number;
   p99FrameMs: number;
   avgUpdateMs: number;
   avgRenderMs: number;
@@ -75,6 +76,7 @@ export interface PerfSnapshot {
   memory: MemorySnapshot;
   env: BenchmarkEnvInfo;
   state: PerfContextState;
+  enemyAssets?: import('../entities/EnemyAssetManager').EnemyAssetStats;
 }
 
 interface PerformanceWithMemory extends Performance {
@@ -133,6 +135,7 @@ export class FrameStatsAccumulator {
         p1LowFps: 0,
         avgFrameMs: 0,
         maxFrameMs: 0,
+        p95FrameMs: 0,
         p99FrameMs: 0,
         avgUpdateMs: 0,
         avgRenderMs: 0,
@@ -155,7 +158,9 @@ export class FrameStatsAccumulator {
 
     const sorted = this.sortScratch.subarray(0, this.count);
     sorted.sort();
-    // 99th percentile worst frame time -> 1% low FPS
+    // 95th and 99th percentile worst frame times
+    const p95Idx = Math.min(this.count - 1, Math.max(0, Math.floor(this.count * 0.95)));
+    const p95Frame = sorted[p95Idx];
     const p99Idx = Math.min(this.count - 1, Math.max(0, Math.floor(this.count * 0.99)));
     const p99Frame = sorted[p99Idx];
     const avgFrame = sumFrame / this.count;
@@ -167,6 +172,7 @@ export class FrameStatsAccumulator {
       p1LowFps: round2(1000 / p99Frame),
       avgFrameMs: round2(avgFrame),
       maxFrameMs: round2(maxFrame),
+      p95FrameMs: round2(p95Frame),
       p99FrameMs: round2(p99Frame),
       avgUpdateMs: round2(sumUpdate / this.count),
       avgRenderMs: round2(sumRender / this.count),
@@ -254,6 +260,7 @@ export class PerfMonitor {
   private overlayTimer = 0;
   private lastFrameDrawCalls: number | null = null;
   private bridgeEl: HTMLDivElement | null = null;
+  private enemyAssetStatsProvider: (() => import('../entities/EnemyAssetManager').EnemyAssetStats) | null = null;
   public readonly loadTimes: LoadMilestones = {
     appBootMs: null,
     menuReadyMs: null,
@@ -263,6 +270,12 @@ export class PerfMonitor {
     zordLoadMs: null,
     megazordLoadMs: null,
   };
+
+  public setEnemyAssetStatsProvider(
+    provider: () => import('../entities/EnemyAssetManager').EnemyAssetStats
+  ): void {
+    this.enemyAssetStatsProvider = provider;
+  }
 
   constructor(engine: AbstractEngine, scene: Scene, getState: () => PerfContextState) {
     this.engine = engine;
@@ -413,6 +426,7 @@ export class PerfMonitor {
       memory: collectMemorySnapshot(),
       env: collectBenchmarkEnvInfo(this.engine),
       state: this.getState(),
+      enemyAssets: this.enemyAssetStatsProvider ? this.enemyAssetStatsProvider() : undefined,
     };
   }
 

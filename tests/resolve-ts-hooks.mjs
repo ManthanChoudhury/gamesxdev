@@ -16,6 +16,9 @@ registerHooks({
         return { url: pathToFileURL(tsCandidate).href, shortCircuit: true };
       }
     }
+    if (specifier.startsWith('@babylonjs/') && !path.extname(specifier)) {
+      return nextResolve(`${specifier}.js`, context);
+    }
     return nextResolve(specifier, context);
   },
 });

@@ -107,3 +107,46 @@ Recorded directly from `window.__ZORDS_PERF__.getEnv()` and VM host specs:
 - **Cold `heroGlbLoadMs` spike on first load**: Fetching the lazy `glTF` chunk + compiling shaders on SwiftShader adds startup latency on first Red Ranger display; consider preloading the `glTF` chunk quietly with `requestIdleCallback` once the title screen paints if desktop cold-load testing warrants it.
 - **`red_ranger_lod1.glb` sandbox `403`**: In the headless verifier browser, switching to `PERFORMANCE` logged a `403 Forbidden` for `http://localhost:5180/models/red_ranger_lod1.glb` (falling back cleanly to procedural `RangerRig`), even though `curl -sI` against the same URL returns `200 OK` (`923,536 bytes`, `model/gltf-binary`, mode `0644`).
 - **Draw calls on `high` (`333–716`/frame)**: Primarily driven by cel-outline second passes, `ShadowGenerator` pass, and per-mesh materials on procedural enemies/allies/Zords. Instancing/thin-instances and texture atlases for Phase 3–4 characters and enemies will help keep draw calls lean as the roster grows.
+
+## 9. Phase 3 — Enemy System Overhaul Update (2027-01-01)
+
+### Bundle Size (After Enemy System Overhaul)
+| Chunk | Size (raw) | Size (gzip) | Notes |
+| --- | ---: | ---: | --- |
+| `dist/assets/index-*.js` | `2,291.82 kB` | `608.57 kB` | Includes `EnemyAssetManager`, `EnemyLod`, `enemyLifecycle`, and `PerfMonitor` P95/enemyAssets |
+| `dist/assets/EnemyGLBRig-*.js` (lazy) | `8.49 kB` | `2.91 kB` | Loaded on demand only when an enemy kind is in `manifest.json` |
+| `dist/assets/glTF-*.js` (lazy) | `1,136.75 kB` | `274.22 kB` | Kept completely out of the initial entry bundle |
+| `vite build` duration | `3.76s` | — | Clean `tsc -b && vite build` |
+
+### Enemy GLB Asset Audit (`public/models/enemies/`, ~18.9 MB total)
+| Asset | Size | Meshes | Skins | Embedded Images | Animations | Extensions |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `assassin.glb` | `1,720.1 KB` | 51 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `berserker.glb` | `1,694.9 KB` | 52 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `blaster.glb` | `1,680.9 KB` | 52 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `boss.glb` | `1,733.4 KB` | 53 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `brute.glb` | `1,595.3 KB` | 50 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `commander.glb` | `1,623.6 KB` | 52 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `finalboss.glb` | `1,831.0 KB` | 56 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `flyer.glb` | `203.7 KB` | 5 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `miniboss.glb` | `1,733.6 KB` | 53 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `shield.glb` | `1,610.2 KB` | 49 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `specialist.glb` | `1,609.4 KB` | 50 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+| `trooper.glb` | `1,718.3 KB` | 51 | 1 | 0 | 11 | `KHR_materials_emissive_strength` |
+
+- **Compression finding**: Every enemy GLB has **`0` embedded raster images (`imgs=0`)**, so **KTX2/Basis texture compression is not applicable**. Mesh/animation payload size (~1.6–1.8 MB per humanoid, 49–56 separate meshes) makes level-scoped lazy loading, concurrency queueing (`maxConcurrentLoads = 2`), shared `AssetContainer` caching, and distance-based animation throttling the highest-leverage runtime optimizations.
+
+### SwiftShader P95/P99 & Transition Check (`http://127.0.0.1:5182/?perf=1`)
+- **Environment**: `Linux x86_64`, `Chrome/158.0.0.0`, `1280×712`, `DPR 1`, `4` CPU cores, `16 GB` reported RAM, `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)` — **`isSoftwareRenderer: true`**.
+
+| Scenario | Samples | avgFps | avgFrameMs | p95FrameMs | p99FrameMs | avgUpdateMs | avgRenderMs | drawCalls/f | materials | textures | jsHeapUsedMB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `menu_perf` (Title) | 15 | 1.59 | 627.29 | 749.5 | 749.5 | 0.32 | 10.07 | 405 | 88 | 14 | 66.57 |
+| `gameplay_perf` (Lv.6, 6 foes)* | 16 | 1.54 | 648.59 | 897.2 | 897.2 | 0.33 | 11.75 | 463 | 105 | 15 | 46.78 |
+| `reenter_perf` (Lv.1, 3 foes)* | 158 | 1.32 | 755.78 | 1043 | 2000.3 | 1.35 | 19.81 | 487 | 105 | 16 | 54.50 |
+
+*\*Note*: In the sandboxed headless browser, `/models/enemies/manifest.json` returned `403 Forbidden`, confirming clean procedural enemy fallback with 0 uncaught JS errors (`enemyAssets` counters stayed at `0`). Actual enemy GLB HTTP 200 loading and death lifecycle validation run via Playwright in `.github/workflows/browser-visual-qa.yml`.
+
+- **Material drift check (`Lv.6 → Menu → Lv.1`)**: `materials` held steady at **`105 → 105`**, `textures` `15 → 16`, `jsHeapUsedMB` `46.78 → 54.50`.
+- **Real Hardware GPU 60 FPS Validation**: **PENDING** — no physical GPU WebGL device is available in this remote VM. SwiftShader numbers above must not be interpreted as desktop GPU FPS.
+
