@@ -82,6 +82,13 @@ try {
         weaponMeshNames: enemy.glbRig.importedMeshes
           .filter((mesh) => /weapon_/i.test(mesh.name))
           .map((mesh) => mesh.name),
+        weaponSkinning: enemy.glbRig.importedMeshes
+          .filter((mesh) => /weapon_/i.test(mesh.name))
+          .map((mesh) => ({
+            name: mesh.name,
+            hasSkeleton: Boolean(mesh.skeleton),
+            handBoneIndex: mesh.skeleton?.bones.findIndex((bone) => bone.name === 'hand.R') ?? -1,
+          })),
       }];
     }));
   }, qa.expectedEnemyKinds);
@@ -105,6 +112,11 @@ try {
   }
   assert.ok(trooper.skeletonBoneNames.includes('hand.R'), 'trooper: right-hand bone is missing');
   assert.ok(trooper.weaponMeshNames.length >= 8, 'trooper: multi-part weapon is not present');
+  assert.ok(
+    trooper.weaponSkinning.length === trooper.weaponMeshNames.length &&
+      trooper.weaponSkinning.every((part) => part.hasSkeleton && part.handBoneIndex >= 0),
+    'trooper: weapon meshes are not skinned to the hand.R skeleton'
+  );
 
   // Use two independent Trooper instances: one is used to exercise terminal death
   // animation selection, while the other is exercised through the live AI melee path.
@@ -114,13 +126,15 @@ try {
     if (troopers.length < 2) throw new Error(`Expected 2 Troopers for clip QA, found ${troopers.length}`);
     const probe = troopers[1];
     const transitions = {};
-    for (const state of ['walk', 'hit', 'death']) {
+    for (const state of ['idle', 'walk', 'hit', 'death']) {
       probe.glbRig.play(state, state === 'walk');
       transitions[state] = probe.glbRig.getActiveClipName();
     }
     probe.root.setEnabled(false);
     return transitions;
   });
+  assert.ok(qa.trooperAnimationTransitions.idle?.toLowerCase().includes('idle'),
+    'Trooper did not select its authored idle clip');
   assert.ok(qa.trooperAnimationTransitions.walk?.toLowerCase().includes('patrol'),
     'Trooper walk state did not select its dedicated patrol clip');
   assert.ok(qa.trooperAnimationTransitions.hit?.toLowerCase().includes('hit_reaction'),
